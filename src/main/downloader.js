@@ -1,0 +1,937 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
+const {
+  FORMATS,
+  QUALITIES,
+  SUBTITLE_FORMATS,
+  DEFAULT_SUBTITLE_FORMAT,
+  DEFAULT_SUBTITLE_LANGS
+} = require('./constants');
+const { normalizeUrl } = require('./cli');
+
+const AUDIO_FORMATS = new Set(['mp3', 'm4a']);
+const COMPATIBILITY_ARGS = [
+  '-c:v libx264',
+  '-preset veryfast',
+  '-crf 20',
+  '-pix_fmt yuv420p',
+  '-c:a aac',
+  '-b:a 192k',
+  '-movflags +faststart'
+].join(' ');
+
+const DEFAULT_TIMEOUT_MS = 120000;
+const SOCKET_TIMEOUT_SECONDS = 30;
+const DEFAULT_SPONSORBLOCK_CATEGORIES = 'sponsor,selfpromo,interaction';
+const EXPORT_FIELDS = [
+  'index',
+  'id',
+  'title',
+  'url',
+  'uploader',
+  'duration',
+  'viewCount',
+  'uploadDate'
+];
+
+function sanitizePlaylistItems(value) {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const cleaned = value.replace(/\s+/g, '');
+  if (!cleaned) {
+    return '';
+  }
+  if (!/^[0-9,:-]+$/.test(cleaned)) {
+    throw new Error(
+      'Seleccion de items invalida. Usa numeros, comas o rangos (ej. 1,3,5-8).'
+    );
+  }
+  return cleaned;
+}
+
+function sanitizeSponsorBlock(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return DEFAULT_SPONSORBLOCK_CATEGORIES;
+  }
+  const cleaned = value.replace(/\s+/g, '').toLowerCase();
+  if (!/^[a-z0-9_,.-]+$/.test(cleaned)) {
+    return DEFAULT_SPONSORBLOCK_CATEGORIES;
+  }
+  return cleaned;
+}
+
+function binaryCandidates() {
+  const candidates = [];
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, 'bin'));
+  }
+  candidates.push(path.join(__dirname, '..', '..', 'resources', 'bin'));
+  return candidates.filter((dir, index, all) => all.indexOf(dir) === index);
+}
+
+function resolveBinaries() {
+  for (const dir of binaryCandidates()) {
+    const binaries = {
+      binDir: dir,
+      ytDlp: path.join(dir, 'yt-dlp.exe'),
+      ffmpeg: path.join(dir, 'ffmpeg.exe'),
+      ffprobe: path.join(dir, 'ffprobe.exe')
+    };
+    const ready = [binaries.ytDlp, binaries.ffmpeg, binaries.ffprobe].every(
+      (file) => fs.existsSync(file) && fs.statSync(file).isFile()
+    );
+    if (ready) {
+      return binaries;
+    }
+  }
+
+  throw new Error(
+    'No se encontraron los binarios en resources/bin. Ejecuta npm run fetch:bin.'
+  );
+}
+
+function normalizeDownloadOptions(options = {}) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new Error('Las opciones de descarga deben ser un objeto.');
+  }
+
+  const url = normalizeUrl(options.url || '');
+  const format = String(options.format || 'mp4').trim().toLowerCase();
+  if (!FORMATS.includes(format)) {
+    throw new Error(`Formato invalido. Usa: ${FORMATS.join(', ')}.`);
+  }
+
+  const quality = String(options.quality || '1080').trim().toLowerCase();
+  if (!QUALITIES.includes(quality)) {
+    throw new Error(`Calidad invalida. Usa: ${QUALITIES.join(', ')}.`);
+  }
+
+  const outputDirValue =
+    typeof options.outputDir === 'string' ? options.outputDir.trim() : '';
+  if (!outputDirValue) {
+    throw new Error('La carpeta de salida es obligatoria.');
+  }
+
+  const timeoutMs = Number(options.timeoutMs);
+  const subtitleFormat = String(
+    options.subtitleFormat || DEFAULT_SUBTITLE_FORMAT
+  )
+    .trim()
+    .toLowerCase();
+  const subLangs =
+    typeof options.subLangs === 'string' && options.subLangs.trim()
+      ? options.subLangs.trim()
+      : typeof options.subtitleLangs === 'string' &&
+          options.subtitleLangs.trim()
+        ? options.subtitleLangs.trim()
+        : DEFAULT_SUBTITLE_LANGS;
+
+  const playlistItems = sanitizePlaylistItems(options.playlistItems || '');
+  const sponsorBlock = Boolean(options.sponsorBlock);
+  const sponsorBlockCategories = sanitizeSponsorBlock(
+    options.sponsorBlockCategories
+  );
+  const subtitlesOnly = Boolean(options.subtitlesOnly);
+
+  return {
+    url,
+    format,
+    quality,
+    outputDir: path.resolve(outputDirValue),
+    playlist: Boolean(options.playlist || playlistItems),
+    playlistItems,
+    compatibility: options.compatibility !== false,
+    subs: Boolean(options.subs || options.subtitles || subtitlesOnly),
+    subtitlesOnly,
+    subLangs,
+    subtitleFormat: SUBTITLE_FORMATS.includes(subtitleFormat)
+      ? subtitleFormat
+      : DEFAULT_SUBTITLE_FORMAT,
+    sponsorBlock,
+    sponsorBlockCategories,
+    verboseLogs: Boolean(options.verboseLogs),
+    timeoutMs:
+      Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : DEFAULT_TIMEOUT_MS
+  };
+}
+
+function formatSelector(quality) {
+  const maxHeight = quality === 'best' ? '' : `[height<=${quality}]`;
+  return [
+    `bestvideo${maxHeight}[vcodec^=avc1]+bestaudio[acodec^=mp4a]`,
+    `bestvideo${maxHeight}+bestaudio`,
+    `best${maxHeight}`,
+    'best'
+  ].join('/');
+}
+
+function webmSelector(quality) {
+  const maxHeight = quality === 'best' ? '' : `[height<=${quality}]`;
+  return [
+    `bestvideo${maxHeight}[vcodec^=vp9]+bestaudio[acodec^=opus]`,
+    `bestvideo${maxHeight}+bestaudio`,
+    `best${maxHeight}`,
+    'best'
+  ].join('/');
+}
+
+function buildArgs(options, binaries) {
+  const template = options.playlist
+    ? '%(playlist_index)s - %(title)s [%(id)s].%(ext)s'
+    : '%(title)s [%(id)s].%(ext)s';
+
+  const args = [
+    '--ignore-config',
+    '--no-warnings',
+    '--newline',
+    '--retries',
+    '3',
+    '--socket-timeout',
+    String(SOCKET_TIMEOUT_SECONDS),
+    '--ffmpeg-location',
+    binaries.binDir,
+    '-o',
+    path.join(options.outputDir, template),
+    options.playlist ? '--yes-playlist' : '--no-playlist'
+  ];
+
+  if (options.playlist && options.playlistItems) {
+    args.push('--playlist-items', options.playlistItems);
+  }
+
+  if (options.subtitlesOnly) {
+    args.push(
+      '--skip-download',
+      '--write-subs',
+      '--write-auto-subs',
+      '--sub-langs',
+      options.subLangs || DEFAULT_SUBTITLE_LANGS,
+      '--convert-subs',
+      options.subtitleFormat || DEFAULT_SUBTITLE_FORMAT
+    );
+  } else if (AUDIO_FORMATS.has(options.format)) {
+    args.push(
+      '-f',
+      'bestaudio/best',
+      '-x',
+      '--audio-format',
+      options.format,
+      '--audio-quality',
+      '0'
+    );
+  } else {
+    const selector =
+      options.format === 'webm'
+        ? webmSelector(options.quality)
+        : formatSelector(options.quality);
+    args.push('-f', selector, '--merge-output-format', options.format);
+
+    if (options.format === 'mp4') {
+      if (options.compatibility) {
+        args.push(
+          '--recode-video',
+          'mp4',
+          '--postprocessor-args',
+          `ffmpeg:${COMPATIBILITY_ARGS}`
+        );
+      } else {
+        args.push('--remux-video', 'mp4');
+      }
+    } else {
+      args.push('--remux-video', options.format);
+    }
+  }
+
+  if (!options.subtitlesOnly && options.subs) {
+    args.push(
+      '--write-subs',
+      '--write-auto-subs',
+      '--sub-langs',
+      options.subLangs || DEFAULT_SUBTITLE_LANGS,
+      '--convert-subs',
+      options.subtitleFormat || DEFAULT_SUBTITLE_FORMAT
+    );
+  }
+
+  if (!options.subtitlesOnly && options.sponsorBlock) {
+    args.push(
+      '--sponsorblock-remove',
+      options.sponsorBlockCategories || DEFAULT_SPONSORBLOCK_CATEGORIES
+    );
+  }
+
+  args.push(options.url);
+  return args;
+}
+
+function parseProgressLine(line) {
+  const match = line.match(
+    /^\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+~?([\d.]+\s*[A-Za-z]+)(?:\s+at\s+(\S+))?(?:\s+ETA\s+(\S+))?/i
+  );
+  if (!match) {
+    return null;
+  }
+  const speed = match[3] && !/^unknown$/i.test(match[3]) ? match[3] : '';
+  const eta = match[4] && !/^unknown$/i.test(match[4]) ? match[4] : '';
+  return {
+    percent: Number(match[1]),
+    size: match[2],
+    speed,
+    eta,
+    raw: line
+  };
+}
+
+function inferLevel(line) {
+  if (/^(ERROR:|\[[^\]]*error[^\]]*\])/i.test(line)) {
+    return 'error';
+  }
+  if (/^WARNING:/i.test(line)) {
+    return 'warning';
+  }
+  return 'info';
+}
+
+function extractPaths(line) {
+  const destination = line.match(/^\[[^\]]+\]\s+Destination:\s*(.+)$/i);
+  const merged = line.match(
+    /^\[(?:ffmpeg|Merger)\]\s+Merging formats into\s+"?(.+?)"?\s*$/i
+  );
+  const moved = line.match(/^\[MoveFile\]\s+.+?\s+->\s+(.+)$/i);
+  const cached = line.match(
+    /^\[download\]\s+(.+?)\s+has already been downloaded/i
+  );
+
+  if (cached) {
+    return [cached[1].trim().replace(/^"|"$/g, '')];
+  }
+  if (destination) {
+    return [destination[1].trim().replace(/^"|"$/g, '')];
+  }
+  if (merged) {
+    return [merged[1].trim().replace(/^"|"$/g, '')];
+  }
+  if (moved) {
+    return [moved[1].trim().replace(/^"|"$/g, '')];
+  }
+  return [];
+}
+
+async function findRecentFiles(outputDir, since) {
+  try {
+    const entries = await fs.promises.readdir(outputDir, { withFileTypes: true });
+    const files = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) {
+        continue;
+      }
+      const fullPath = path.join(outputDir, entry.name);
+      const stats = await fs.promises.stat(fullPath);
+      if (stats.mtimeMs >= since && stats.size > 0) {
+        files.push(fullPath);
+      }
+    }
+    return files.sort();
+  } catch (_error) {
+    return [];
+  }
+}
+
+function killProcessTree(child) {
+  if (!child || !child.pid || child.exitCode !== null) {
+    return;
+  }
+
+  if (process.platform === 'win32') {
+    const killer = spawn(
+      'taskkill',
+      ['/PID', String(child.pid), '/T', '/F'],
+      { windowsHide: true, stdio: 'ignore' }
+    );
+    killer.on('error', () => child.kill());
+    return;
+  }
+  child.kill('SIGTERM');
+}
+
+class Download extends EventEmitter {
+  constructor(options) {
+    super();
+    this.on('error', () => {});
+    this.options = normalizeDownloadOptions(options);
+    this.cancelled = false;
+    this.settled = false;
+    this.files = [];
+    this.child = null;
+    this.timer = null;
+    this.startedAt = 0;
+    this.buffer = '';
+    this.resolvePromise = null;
+    this.rejectPromise = null;
+    this.promise = new Promise((resolve, reject) => {
+      this.resolvePromise = resolve;
+      this.rejectPromise = reject;
+    });
+  }
+
+  get isSettled() {
+    return this.settled;
+  }
+
+  fail(error) {
+    if (this.settled) {
+      return;
+    }
+    this.settled = true;
+    this.clearTimer();
+    this.emit('error', error);
+    this.rejectPromise(error);
+  }
+
+  succeed(files) {
+    if (this.settled) {
+      return;
+    }
+    this.settled = true;
+    this.clearTimer();
+    let totalBytes = 0;
+    for (const file of files) {
+      try {
+        totalBytes += fs.statSync(file).size || 0;
+      } catch (_error) {
+        // ignore stat errors
+      }
+    }
+    const result = {
+      files,
+      totalBytes,
+      format: this.options.format,
+      quality: this.options.quality,
+      cancelled: false
+    };
+    this.emit('done', result);
+    this.resolvePromise(result);
+  }
+
+  clearTimer() {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  resetTimer() {
+    this.clearTimer();
+    if (this.settled || this.options.timeoutMs <= 0) {
+      return;
+    }
+    this.timer = setTimeout(() => {
+      this.cancelled = true;
+      killProcessTree(this.child);
+      this.fail(new Error('Tiempo de espera agotado sin respuesta del descargador.'));
+    }, this.options.timeoutMs);
+  }
+
+  handleLine(line) {
+    const text = line.trim();
+    if (!text) {
+      return;
+    }
+
+    this.resetTimer();
+
+    const progress = parseProgressLine(text);
+    if (progress) {
+      this.emit('progress', progress);
+      return;
+    }
+
+    this.emit('log', { level: inferLevel(text), message: text });
+
+    for (const file of extractPaths(text)) {
+      if (file && !this.files.includes(file)) {
+        this.files.push(file);
+      }
+    }
+  }
+
+  consume(chunk) {
+    this.buffer += chunk.toString('utf8');
+    const lines = this.buffer.split(/\r?\n/);
+    this.buffer = lines.pop() || '';
+    for (const line of lines) {
+      this.handleLine(line);
+    }
+  }
+
+  flushBuffer() {
+    if (this.buffer.trim()) {
+      this.handleLine(this.buffer);
+    }
+    this.buffer = '';
+  }
+
+  abort() {
+    if (this.settled) {
+      return false;
+    }
+    this.cancelled = true;
+    killProcessTree(this.child);
+    this.fail(new Error('Descarga cancelada por el usuario.'));
+    return true;
+  }
+
+  async start() {
+    if (this.promiseStarted) {
+      return this.promise;
+    }
+    this.promiseStarted = true;
+    this.startedAt = Date.now() - 2000;
+
+    try {
+      await fs.promises.mkdir(this.options.outputDir, { recursive: true });
+      const binaries = resolveBinaries();
+      const args = buildArgs(this.options, binaries);
+      this.command = [binaries.ytDlp, ...args]
+        .map((part) => (/\s/.test(part) ? `"${part}"` : part))
+        .join(' ');
+      this.emit('command', { command: this.command, args });
+      if (this.options.verboseLogs) {
+        this.emit('log', { level: 'info', message: `CMD: ${this.command}` });
+      }
+
+      this.child = spawn(binaries.ytDlp, args, {
+        cwd: this.options.outputDir,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false
+      });
+
+      this.resetTimer();
+      this.child.stdout.on('data', (chunk) => this.consume(chunk));
+      this.child.stderr.on('data', (chunk) => this.consume(chunk));
+      this.child.on('error', (error) => {
+        this.fail(new Error(`No se pudo ejecutar yt-dlp: ${error.message}`));
+      });
+      this.child.on('close', async (code, signal) => {
+        this.clearTimer();
+        this.flushBuffer();
+        if (this.settled) {
+          return;
+        }
+        if (this.cancelled || signal) {
+          this.fail(new Error('Descarga cancelada por el usuario.'));
+          return;
+        }
+        if (code !== 0) {
+          this.fail(new Error(`yt-dlp termino con codigo ${code}.`));
+          return;
+        }
+
+        const known = this.files
+          .map((file) => path.resolve(file))
+          .filter((file) => fs.existsSync(file));
+        const recent = await findRecentFiles(
+          this.options.outputDir,
+          this.startedAt
+        );
+        const files = [...new Set([...known, ...recent])];
+        this.succeed(files);
+      });
+    } catch (error) {
+      this.fail(error);
+    }
+
+    return this.promise;
+  }
+}
+
+function createDownload(options) {
+  return new Download(options);
+}
+
+function extractMetadata(options = {}) {
+  return new Promise((resolve, reject) => {
+    let url;
+    try {
+      url = normalizeUrl(options.url || '');
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    let binaries;
+    try {
+      binaries = resolveBinaries();
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const args = [
+      '--ignore-config',
+      '--no-warnings',
+      '--dump-single-json',
+      '--socket-timeout',
+      String(SOCKET_TIMEOUT_SECONDS)
+    ];
+
+    if (options.playlist || options.flatPlaylist) {
+      args.push('--flat-playlist', '--yes-playlist');
+    } else {
+      args.push('--no-playlist');
+    }
+
+    const limit = Number(options.limit);
+    if (Number.isInteger(limit) && limit > 0) {
+      args.push('--playlist-end', String(limit));
+    }
+
+    args.push(url);
+
+    const child = spawn(binaries.ytDlp, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false
+    });
+
+    let stdout = '';
+    let stderr = '';
+    const timeoutMs =
+      Number.isFinite(Number(options.timeoutMs)) &&
+      Number(options.timeoutMs) > 0
+        ? Number(options.timeoutMs)
+        : 60000;
+
+    const timer = setTimeout(() => {
+      killProcessTree(child);
+      reject(new Error('Tiempo de espera agotado al extraer metadatos.'));
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(new Error(`No se pudo ejecutar yt-dlp: ${error.message}`));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        const detail = stderr.trim() || `yt-dlp termino con codigo ${code}.`;
+        reject(new Error(detail));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (_error) {
+        reject(new Error('No se pudo analizar el JSON de metadatos devuelto por yt-dlp.'));
+      }
+    });
+  });
+}
+
+function normalizeEntry(entry, index, fallbackUploader) {
+  const id = entry && entry.id ? String(entry.id) : '';
+  let entryUrl = (entry && (entry.webpage_url || entry.url)) || '';
+  if (entryUrl && !/^https?:\/\//i.test(entryUrl) && id) {
+    entryUrl = `https://www.youtube.com/watch?v=${id}`;
+  }
+  const thumbnails = Array.isArray(entry && entry.thumbnails)
+    ? entry.thumbnails
+    : [];
+  const thumbnail =
+    (entry && entry.thumbnail) ||
+    (thumbnails.length ? thumbnails[thumbnails.length - 1].url : '') ||
+    '';
+
+  return {
+    index: Number(entry && entry.playlist_index) || index + 1,
+    id,
+    title: (entry && entry.title) || `Elemento ${index + 1}`,
+    url: entryUrl,
+    uploader:
+      (entry && (entry.uploader || entry.channel)) || fallbackUploader || '',
+    duration: Number(entry && entry.duration) || 0,
+    viewCount: Number(entry && entry.view_count) || 0,
+    uploadDate: (entry && entry.upload_date) || '',
+    thumbnail
+  };
+}
+
+async function fetchPlaylistOrChannel(options = {}) {
+  const limit =
+    Number.isInteger(Number(options.limit)) && Number(options.limit) > 0
+      ? Number(options.limit)
+      : 50;
+  const raw = await extractMetadata({
+    url: options.url,
+    flatPlaylist: true,
+    playlist: true,
+    limit,
+    timeoutMs: options.timeoutMs || 60000
+  });
+
+  const fallbackUploader =
+    raw.uploader || raw.channel || raw.playlist_uploader || '';
+  const rawEntries = Array.isArray(raw.entries)
+    ? raw.entries.filter(Boolean)
+    : [raw];
+  const entries = rawEntries.map((item, idx) =>
+    normalizeEntry(item, idx, fallbackUploader)
+  );
+
+  return {
+    id: raw.id || '',
+    title: raw.title || raw.channel || 'Lista multimedia',
+    uploader: fallbackUploader,
+    channelUrl: raw.channel_url || raw.uploader_url || raw.webpage_url || '',
+    type: raw._type || (Array.isArray(raw.entries) ? 'playlist' : 'video'),
+    count: entries.length,
+    entries
+  };
+}
+
+function downloadSubtitles(options = {}) {
+  return createDownload({
+    ...options,
+    subtitlesOnly: true,
+    subs: true
+  });
+}
+
+function escapeCsvCell(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function formatMetadataExport(entries, format = 'json', fields = EXPORT_FIELDS) {
+  const list = Array.isArray(entries) ? entries : [];
+  const selectedFields =
+    Array.isArray(fields) && fields.length > 0
+      ? fields.filter((field) => EXPORT_FIELDS.includes(field))
+      : EXPORT_FIELDS;
+  const activeFields = selectedFields.length ? selectedFields : EXPORT_FIELDS;
+  const normalizedFormat = String(format || 'json').trim().toLowerCase();
+
+  const projected = list.map((item) => {
+    const row = {};
+    for (const field of activeFields) {
+      row[field] = item && item[field] !== undefined ? item[field] : '';
+    }
+    return row;
+  });
+
+  if (normalizedFormat === 'json') {
+    return {
+      extension: 'json',
+      content: `${JSON.stringify(projected, null, 2)}\n`
+    };
+  }
+
+  if (normalizedFormat === 'csv') {
+    const header = activeFields.map(escapeCsvCell).join(',');
+    const rows = projected.map((row) =>
+      activeFields.map((field) => escapeCsvCell(row[field])).join(',')
+    );
+    return {
+      extension: 'csv',
+      content: `\uFEFF${[header, ...rows].join('\r\n')}\r\n`
+    };
+  }
+
+  if (normalizedFormat === 'excel' || normalizedFormat === 'xls') {
+    const escapeXml = (val) =>
+      String(val === null || val === undefined ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const headerCells = activeFields
+      .map((field) => `<Cell><Data ss:Type="String">${escapeXml(field)}</Data></Cell>`)
+      .join('');
+    const bodyRows = projected
+      .map((row) => {
+        const cells = activeFields
+          .map((field) => {
+            const val = row[field];
+            const type = typeof val === 'number' && Number.isFinite(val) ? 'Number' : 'String';
+            return `<Cell><Data ss:Type="${type}">${escapeXml(val)}</Data></Cell>`;
+          })
+          .join('');
+        return `<Row>${cells}</Row>`;
+      })
+      .join('\r\n');
+
+    const xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<?mso-application progid="Excel.Sheet"?>',
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">',
+      '<Worksheet ss:Name="ToolsDownload">',
+      '<Table>',
+      `<Row>${headerCells}</Row>`,
+      bodyRows,
+      '</Table>',
+      '</Worksheet>',
+      '</Workbook>'
+    ].join('\r\n');
+
+    return {
+      extension: 'xls',
+      content: xml
+    };
+  }
+
+  throw new Error(`Formato de exportacion invalido: ${format}. Usa json, csv o excel.`);
+}
+
+function runBinaryCommand(executable, args, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false
+    });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      killProcessTree(child);
+      reject(new Error('Tiempo de espera agotado al ejecutar el binario.'));
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout: stdout.trim(), stderr: stderr.trim() });
+    });
+  });
+}
+
+async function getDependencyVersions() {
+  const binaries = resolveBinaries();
+  const [ytRes, ffRes, fpRes] = await Promise.all([
+    runBinaryCommand(binaries.ytDlp, ['--version']),
+    runBinaryCommand(binaries.ffmpeg, ['-version']),
+    runBinaryCommand(binaries.ffprobe, ['-version'])
+  ]);
+
+  return {
+    binDir: binaries.binDir,
+    ytDlp: ytRes.stdout.split(/\r?\n/)[0] || 'desconocida',
+    ffmpeg: ffRes.stdout.split(/\r?\n/)[0] || 'desconocida',
+    ffprobe: fpRes.stdout.split(/\r?\n/)[0] || 'desconocida'
+  };
+}
+
+async function updateYtDlp() {
+  const binaries = resolveBinaries();
+  const result = await runBinaryCommand(binaries.ytDlp, ['-U'], 90000);
+  const versionRes = await runBinaryCommand(binaries.ytDlp, ['--version']);
+  const combined = [result.stdout, result.stderr].filter(Boolean).join('\n');
+  return {
+    ok: result.code === 0,
+    output: combined || 'Actualizacion finalizada.',
+    version: versionRes.stdout.split(/\r?\n/)[0] || 'desconocida'
+  };
+}
+
+async function searchMedia(options = {}) {
+  const query = typeof options.query === 'string' ? options.query.trim() : '';
+  if (!query) {
+    throw new Error('Escribe una canción, artista o tema para buscar.');
+  }
+  const source =
+    String(options.source || 'youtube').trim().toLowerCase() === 'soundcloud'
+      ? 'scsearch'
+      : 'ytsearch';
+  const rawLimit = Number(options.limit);
+  const limit =
+    Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 30
+      ? rawLimit
+      : 15;
+
+  const binaries = resolveBinaries();
+  const target = `${source}${limit}:${query}`;
+  const args = [
+    '--ignore-config',
+    '--no-warnings',
+    '--flat-playlist',
+    '--dump-single-json',
+    '--socket-timeout',
+    String(SOCKET_TIMEOUT_SECONDS),
+    target
+  ];
+
+  const result = await runBinaryCommand(binaries.ytDlp, args, 45000);
+  if (result.code !== 0) {
+    throw new Error(
+      result.stderr || `No se pudo completar la búsqueda (código ${result.code}).`
+    );
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(result.stdout);
+  } catch (_error) {
+    throw new Error('No se pudo leer la respuesta de búsqueda de yt-dlp.');
+  }
+
+  const rawEntries = Array.isArray(parsed.entries)
+    ? parsed.entries.filter(Boolean)
+    : [];
+  const entries = rawEntries.map((item, idx) => normalizeEntry(item, idx, ''));
+  return {
+    query,
+    source: source === 'scsearch' ? 'soundcloud' : 'youtube',
+    count: entries.length,
+    entries
+  };
+}
+
+module.exports = {
+  AUDIO_FORMATS,
+  COMPATIBILITY_ARGS,
+  DEFAULT_SPONSORBLOCK_CATEGORIES,
+  DEFAULT_TIMEOUT_MS,
+  EXPORT_FIELDS,
+  Download,
+  buildArgs,
+  createDownload,
+  downloadSubtitles,
+  extractMetadata,
+  fetchPlaylistOrChannel,
+  formatMetadataExport,
+  formatSelector,
+  getDependencyVersions,
+  inferLevel,
+  normalizeDownloadOptions,
+  parseProgressLine,
+  resolveBinaries,
+  sanitizePlaylistItems,
+  searchMedia,
+  updateYtDlp,
+  webmSelector
+};

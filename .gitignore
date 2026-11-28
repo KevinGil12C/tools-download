@@ -1,0 +1,33 @@
+# Dependencias
+node_modules/
+
+# Salidas de compilacion
+dist/
+out/
+release/
+
+# Binarios descargados (se regeneran con npm run fetch:bin)
+resources/bin/*
+!resources/bin/.gitkeep
+
+# Cache de descargas
+.cache/
+
+# Archivos temporales y logs
+*.log
+*.part
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example

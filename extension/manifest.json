@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Tools Download",
+  "version": "1.0.0",
+  "description": "Envia la URL actual a Tools Download usando el puente local de la aplicacion.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab"],
+  "host_permissions": ["http://127.0.0.1:48921/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Enviar a Tools Download",
+    "default_icon": "icon.png"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}

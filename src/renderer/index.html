@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; connect-src 'self' http://127.0.0.1:48921; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Tools Download</title>
+  <link rel="stylesheet" href="./vendor/sweetalert2.min.css">
+  <link rel="stylesheet" href="./vendor/material-symbols.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Saltar al contenido</a>
+  <div class="titlebar">Tools Download</div>
+
+  <div class="app-frame">
+    <!-- Left Navigation Rail -->
+    <aside id="rail" class="rail" aria-label="Navegación principal">
+      <div class="rail-top">
+        <div class="rail-brand">
+          <img id="logo" class="rail-logo" src="../../img/logo.png" alt="Tools Download" width="28" height="28">
+          <span class="rail-title">Tools Download</span>
+        </div>
+        <button id="rail-toggle" class="icon-btn" type="button" aria-label="Colapsar menú" title="Colapsar menú">
+          <span class="material-symbols-outlined" aria-hidden="true">menu_open</span>
+        </button>
+      </div>
+
+      <nav class="rail-nav" aria-label="Vistas">
+        <div class="nav-group-label">Descargas</div>
+        <button class="nav-btn active" type="button" data-view="view-youtube" aria-current="page" title="YouTube y Playlists">
+          <span class="material-symbols-outlined" aria-hidden="true">smart_display</span>
+          <span class="nav-label">YouTube y Playlists</span>
+          <span id="nav-dl-badge" class="nav-badge hidden">
+            <span class="material-symbols-outlined spin" style="font-size:12px;" aria-hidden="true">progress_activity</span>
+            <span id="nav-dl-count">0</span>
+          </span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-search" title="Buscar Música y Videos">
+          <span class="material-symbols-outlined" aria-hidden="true">search</span>
+          <span class="nav-label">Buscar Música</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-universal" title="Descarga Universal">
+          <span class="material-symbols-outlined" aria-hidden="true">public</span>
+          <span class="nav-label">Descarga Universal</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-channels" title="Canales">
+          <span class="material-symbols-outlined" aria-hidden="true">subscriptions</span>
+          <span class="nav-label">Canales</span>
+        </button>
+
+        <div class="nav-group-label">Herramientas</div>
+        <button class="nav-btn" type="button" data-view="view-processing" title="Taller FFmpeg">
+          <span class="material-symbols-outlined" aria-hidden="true">movie_edit</span>
+          <span class="nav-label">Taller FFmpeg</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-subtitles" title="Subtítulos">
+          <span class="material-symbols-outlined" aria-hidden="true">subtitles</span>
+          <span class="nav-label">Subtítulos</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-export" title="Exportar Datos">
+          <span class="material-symbols-outlined" aria-hidden="true">table_view</span>
+          <span class="nav-label">Exportar Datos</span>
+        </button>
+
+        <div class="nav-group-label">Gestión</div>
+        <button class="nav-btn" type="button" data-view="view-library" title="Biblioteca">
+          <span class="material-symbols-outlined" aria-hidden="true">video_library</span>
+          <span class="nav-label">Biblioteca</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-logs" title="Registros">
+          <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
+          <span class="nav-label">Registros</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-settings" title="Ajustes">
+          <span class="material-symbols-outlined" aria-hidden="true">settings</span>
+          <span class="nav-label">Ajustes</span>
+        </button>
+      </nav>
+
+      <div class="rail-bottom">
+        <button id="theme-toggle" class="nav-btn" type="button" title="Cambiar tema">
+          <span class="material-symbols-outlined" aria-hidden="true">light_mode</span>
+          <span id="theme-toggle-label" class="nav-label">Modo Claro</span>
+        </button>
+        <button class="nav-btn" type="button" data-view="view-about" title="Soporte y Legal">
+          <span class="material-symbols-outlined" aria-hidden="true">gavel</span>
+          <span class="nav-label">Soporte y Legal</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="main-col">
+      <header class="top-header">
+        <h1 id="view-title">YouTube y Playlists</h1>
+        <div class="header-right">
+          <button id="header-active-pill" class="pill-btn hidden" type="button" title="Ver descargas activas">
+            <span class="material-symbols-outlined spin" style="font-size:15px;color:var(--focus-border,var(--primary));" aria-hidden="true">progress_activity</span>
+            <span id="header-active-text">1 en curso</span>
+          </button>
+          <button id="header-folder-pill" class="pill-btn" type="button" title="Clic para cambiar la carpeta de descargas">
+            <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">folder</span>
+            <span id="header-folder-text">Descargas</span>
+          </button>
+          <div id="bridge-pill" class="bridge-pill" role="status" title="Puente local HTTP (127.0.0.1:48921) para recibir enlaces desde la extensión de navegador sin bloqueos CORS">
+            <span id="bridge-dot" class="dot"></span>
+            <span id="bridge-text">Extensión: comprobando...</span>
+          </div>
+        </div>
+      </header>
+
+      <main id="workspace" class="workspace">
+        <!-- 1. YOUTUBE & PLAYLISTS -->
+        <section id="view-youtube" class="view active" aria-label="YouTube y Playlists">
+          <form id="yt-form" class="toolbar-panel" autocomplete="off">
+            <div class="row-nowrap">
+              <div class="segmented" role="tablist" aria-label="Modo de entrada">
+                <button id="yt-mode-single" class="seg-btn active" type="button" data-yt-scope="single">Individual</button>
+                <button id="yt-mode-multi" class="seg-btn" type="button" data-yt-scope="multi">Múltiple (Lista)</button>
+              </div>
+              <div class="omnibox">
+                <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">link</span>
+                <input id="yt-url" type="text" spellcheck="false" placeholder="Pega una URL de YouTube o playlist...">
+                <button id="yt-paste-btn" class="btn sm" type="button">Pegar</button>
+              </div>
+              <button id="yt-preview-btn" class="btn" type="button">
+                <span class="material-symbols-outlined" aria-hidden="true">preview</span>
+                <span>Vista previa</span>
+              </button>
+              <button id="yt-download-btn" class="btn primary" type="submit">
+                <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                <span>Descargar</span>
+              </button>
+            </div>
+
+            <div class="row">
+              <div class="segmented" role="tablist" aria-label="Tipo de medio">
+                <button id="yt-kind-video" class="seg-btn active" type="button" data-yt-kind="video">Vídeo</button>
+                <button id="yt-kind-audio" class="seg-btn" type="button" data-yt-kind="audio">Audio</button>
+              </div>
+              <select id="yt-quality" class="select" aria-label="Calidad">
+                <option value="2160">4K (2160p)</option>
+                <option value="1440">2K (1440p)</option>
+                <option value="1080" selected>1080p Full HD</option>
+                <option value="720">720p HD</option>
+                <option value="480">480p</option>
+                <option value="best">Mejor disponible</option>
+              </select>
+              <select id="yt-format" class="select" aria-label="Formato">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="webm">WebM</option>
+                <option value="mp3">MP3</option>
+                <option value="m4a">M4A</option>
+              </select>
+              <select id="yt-subs-mode" class="select" aria-label="Subtítulos">
+                <option value="none">Subtítulos: No</option>
+                <option value="auto">Subtítulos: Auto (ES/EN)</option>
+                <option value="es">Subtítulos: Español (ES)</option>
+              </select>
+              <label class="pill-toggle">
+                <input id="yt-compat" type="checkbox" checked>
+                <span>Anti-congelamiento H.264 + AAC</span>
+              </label>
+              <input id="yt-items" class="input hidden" type="text" style="width:170px;" placeholder="Ítems (ej. 1-5, 8)">
+            </div>
+          </form>
+
+          <!-- Preview Card -->
+          <div id="yt-preview-panel" class="panel hidden">
+            <div class="row" style="align-items:flex-start;">
+              <div id="yt-preview-thumb" class="thumb-sm" style="width:160px;height:90px;flex-basis:160px;">
+                <span class="material-symbols-outlined" aria-hidden="true">smart_display</span>
+              </div>
+              <div class="card-main">
+                <h2 id="yt-preview-title" style="margin:0;font-size:14.5px;">Título</h2>
+                <div id="yt-preview-meta" class="card-meta"></div>
+                <div id="yt-preview-actions" class="row hidden" style="margin-top:6px;">
+                  <span id="yt-sel-summary" class="chip ok">0 seleccionados</span>
+                  <button id="yt-sel-all" class="btn sm" type="button">Todos (Sí)</button>
+                  <button id="yt-sel-none" class="btn sm" type="button">Ninguno (No)</button>
+                  <button id="yt-sel-page" class="btn sm" type="button">Invertir página</button>
+                  <button id="yt-download-selected" class="btn primary sm" type="button">Descargar seleccionados</button>
+                  <button id="yt-preview-close" class="btn sm" type="button">Ocultar</button>
+                </div>
+              </div>
+            </div>
+            <div id="yt-preview-list" class="queue-list" style="margin-top:12px;"></div>
+            <div id="yt-pagination" class="row hidden" style="margin-top:12px;justify-content:space-between;">
+              <button id="yt-page-prev" class="btn sm" type="button">← Anterior</button>
+              <span id="yt-page-info" class="chip">Página 1 de 1</span>
+              <button id="yt-page-next" class="btn sm" type="button">Siguiente →</button>
+            </div>
+          </div>
+
+          <!-- Live Download Queue -->
+          <div class="row">
+            <strong style="font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Cola de descargas en vivo</strong>
+            <span id="yt-queue-count" class="chip">0</span>
+            <div class="spacer"></div>
+            <button id="yt-clear-done" class="btn sm" type="button">Limpiar completadas</button>
+          </div>
+          <div id="yt-queue-list" class="queue-list"></div>
+        </section>
+
+        <!-- 1B. BUSCAR MÚSICA Y VIDEOS (ESTILO ATUBE CATCHER) -->
+        <section id="view-search" class="view" aria-label="Buscar Música y Videos">
+          <form id="search-form" class="toolbar-panel" autocomplete="off">
+            <div class="row-nowrap">
+              <div class="omnibox">
+                <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">search</span>
+                <input id="search-query" type="text" placeholder="Buscar canción, artista, álbum o video (ej. Coldplay Yellow)...">
+              </div>
+              <select id="search-source" class="select" aria-label="Fuente de búsqueda">
+                <option value="youtube" selected>YouTube</option>
+                <option value="soundcloud">SoundCloud</option>
+              </select>
+              <select id="search-limit" class="select" aria-label="Cantidad de resultados">
+                <option value="10">10 resultados</option>
+                <option value="15" selected>15 resultados</option>
+                <option value="25">25 resultados</option>
+              </select>
+              <button id="search-btn" class="btn primary" type="submit">
+                <span class="material-symbols-outlined" aria-hidden="true">search</span>
+                <span>Buscar</span>
+              </button>
+            </div>
+            <div class="row">
+              <span style="color:var(--muted);font-size:12px;">Calidad por defecto:</span>
+              <select id="search-video-quality" class="select" aria-label="Calidad de video en resultados">
+                <option value="2160">Video: 4K (2160p)</option>
+                <option value="1440">Video: 2K (1440p)</option>
+                <option value="1080" selected>Video: 1080p</option>
+                <option value="720">Video: 720p</option>
+                <option value="480">Video: 480p</option>
+                <option value="best">Video: Mejor</option>
+              </select>
+              <select id="search-audio-format" class="select" aria-label="Formato de audio en resultados">
+                <option value="mp3" selected>Audio: MP3 (Alta)</option>
+                <option value="m4a">Audio: M4A (AAC)</option>
+              </select>
+              <button class="chip clickable" type="button" data-quick-search="Lo-fi beats study">Lo-fi beats</button>
+              <button class="chip clickable" type="button" data-quick-search="Música acústica relajante">Acústica</button>
+              <button class="chip clickable" type="button" data-quick-search="Synthwave retro mix">Synthwave</button>
+              <div class="spacer"></div>
+              <span id="search-count" class="chip">0 resultados</span>
+            </div>
+          </form>
+
+          <div id="search-results" class="queue-list">
+            <div class="empty-state">
+              <span class="material-symbols-outlined" style="font-size:34px;color:var(--focus-border,var(--primary));opacity:0.7;">library_music</span>
+              <strong style="color:var(--text);">Busca canciones o videos al instante</strong>
+              <span>Escribe el nombre de una canción o artista arriba y descarga directamente en MP3 o MP4 con un clic.</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. DESCARGA UNIVERSAL -->
+        <section id="view-universal" class="view" aria-label="Descarga Universal">
+          <div class="toolbar-panel">
+            <div class="row-nowrap">
+              <div class="segmented" role="tablist">
+                <button id="univ-mode-single" class="seg-btn active" type="button" data-univ-scope="single">Individual</button>
+                <button id="univ-mode-multi" class="seg-btn" type="button" data-univ-scope="multi">Múltiple</button>
+              </div>
+              <div id="univ-single-box" class="omnibox">
+                <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">public</span>
+                <input id="univ-url" type="text" spellcheck="false" placeholder="URL de TikTok, Instagram, X, Facebook, Twitch, Vimeo...">
+                <button id="univ-paste-btn" class="btn sm" type="button">Pegar</button>
+              </div>
+              <button id="univ-add-btn" class="btn primary" type="button">
+                <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                <span>Añadir a cola</span>
+              </button>
+            </div>
+
+            <textarea id="univ-urls-multi" class="textarea hidden" placeholder="Pega múltiples enlaces, uno por línea..."></textarea>
+
+            <div class="row">
+              <div class="segmented" role="tablist">
+                <button class="seg-btn active" type="button" data-univ-kind="video">Vídeo</button>
+                <button class="seg-btn" type="button" data-univ-kind="audio">Audio</button>
+              </div>
+              <select id="univ-quality" class="select">
+                <option value="2160">4K (2160p)</option>
+                <option value="1440">2K (1440p)</option>
+                <option value="1080" selected>1080p</option>
+                <option value="720">720p</option>
+                <option value="480">480p</option>
+                <option value="best">Mejor</option>
+              </select>
+              <select id="univ-format" class="select">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="webm">WebM</option>
+                <option value="mp3">MP3</option>
+                <option value="m4a">M4A</option>
+              </select>
+              <label class="pill-toggle">
+                <input id="univ-compat" type="checkbox" checked>
+                <span>H.264 Compatible</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="univ-chips" class="row">
+            <button class="chip clickable" type="button" data-platform-hint="https://www.tiktok.com/">TikTok</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://www.instagram.com/reel/">Instagram</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://x.com/">X / Twitter</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://www.facebook.com/watch/">Facebook</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://www.twitch.tv/">Twitch</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://vimeo.com/">Vimeo</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://soundcloud.com/">SoundCloud</button>
+            <button class="chip clickable" type="button" data-platform-hint="https://www.reddit.com/">Reddit</button>
+            <span class="chip">+1,800 sitios</span>
+          </div>
+
+          <div id="univ-queue-list" class="queue-list"></div>
+        </section>
+
+        <!-- 3. CANALES -->
+        <section id="view-channels" class="view" aria-label="Canales">
+          <div class="toolbar-panel">
+            <div class="row-nowrap">
+              <div class="omnibox">
+                <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">subscriptions</span>
+                <input id="ch-url" type="text" spellcheck="false" placeholder="https://www.youtube.com/@canal/videos">
+              </div>
+              <select id="ch-limit" class="select">
+                <option value="15">Últimos 15</option>
+                <option value="25" selected>Últimos 25</option>
+                <option value="50">Últimos 50</option>
+              </select>
+              <button id="ch-fetch-btn" class="btn primary" type="button">Obtener videos</button>
+              <button id="ch-save-btn" class="btn" type="button">Guardar canal</button>
+            </div>
+          </div>
+
+          <div class="split-channels">
+            <div class="panel" style="display:flex;flex-direction:column;gap:10px;overflow-y:auto;">
+              <strong style="font-size:12px;color:var(--muted);text-transform:uppercase;">Canales Guardados</strong>
+              <div id="ch-saved-list" class="queue-list"></div>
+            </div>
+
+            <div class="panel" style="display:flex;flex-direction:column;gap:12px;overflow-y:auto;">
+              <div class="row">
+                <span id="ch-status" style="color:var(--muted);font-size:12.5px;">Ingresa la URL de un canal o elige uno guardado.</span>
+                <div class="spacer"></div>
+                <button id="ch-sel-all" class="btn sm" type="button">Seleccionar todos</button>
+                <button id="ch-batch-btn" class="btn primary sm" type="button" disabled>Descargar 0 seleccionados</button>
+              </div>
+              <div id="ch-videos-grid" class="video-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. TALLER FFMPEG -->
+        <section id="view-processing" class="view" aria-label="Taller FFmpeg">
+          <div class="split-ffmpeg">
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div id="proc-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Arrastra un archivo o haz clic para seleccionar">
+                <span class="material-symbols-outlined" style="font-size:38px;color:var(--primary);" aria-hidden="true">upload_file</span>
+                <strong style="color:var(--text);font-size:14px;">Arrastra un video o audio aquí</strong>
+                <span>o haz clic para seleccionar desde tu equipo</span>
+                <button id="proc-choose-btn" class="btn sm" type="button">Seleccionar video/audio</button>
+              </div>
+
+              <div id="proc-tech-card" class="panel">
+                <strong style="font-size:12px;color:var(--muted);text-transform:uppercase;">Información Técnica del Archivo</strong>
+                <div id="proc-tech-grid" class="row" style="margin-top:10px;gap:16px;">
+                  <span style="color:var(--muted);">Ningún archivo seleccionado todavía.</span>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="row" style="margin-bottom:8px;">
+                  <span id="proc-status" style="font-weight:600;">Listo para procesar.</span>
+                  <div class="spacer"></div>
+                  <span id="proc-percent" style="color:var(--muted);font-variant-numeric:tabular-nums;">0%</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="proc-progress-bar" class="progress-bar-fill"></div>
+                </div>
+                <div id="proc-result-actions" class="row hidden" style="margin-top:12px;">
+                  <button id="proc-open-file" class="btn sm" type="button">Reproducir resultado</button>
+                  <button id="proc-open-folder" class="btn sm" type="button">Mostrar en carpeta</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
+              <strong style="font-size:12px;color:var(--muted);text-transform:uppercase;">Presets de Operación</strong>
+              <div id="proc-presets" class="preset-grid">
+                <button class="preset-card active" type="button" data-op="repair">
+                  <span class="material-symbols-outlined" style="color:var(--primary);" aria-hidden="true">build_circle</span>
+                  <div>
+                    <p class="preset-title">Reparar video congelado / sin audio</p>
+                    <p class="preset-desc">Recodifica a H.264 + AAC + faststart compatible.</p>
+                  </div>
+                </button>
+                <button class="preset-card" type="button" data-op="trim">
+                  <span class="material-symbols-outlined" style="color:var(--primary);" aria-hidden="true">content_cut</span>
+                  <div>
+                    <p class="preset-title">Recortar fragmento</p>
+                    <p class="preset-desc">Corta un rango exacto indicando inicio y fin.</p>
+                  </div>
+                </button>
+                <button class="preset-card" type="button" data-op="resize">
+                  <span class="material-symbols-outlined" style="color:var(--primary);" aria-hidden="true">aspect_ratio</span>
+                  <div>
+                    <p class="preset-title">Cambiar resolución</p>
+                    <p class="preset-desc">Convierte a 1080p, 720p o 480p manteniendo relación.</p>
+                  </div>
+                </button>
+                <button class="preset-card" type="button" data-op="extract-mp3">
+                  <span class="material-symbols-outlined" style="color:var(--primary);" aria-hidden="true">audiotrack</span>
+                  <div>
+                    <p class="preset-title">Extraer audio limpio</p>
+                    <p class="preset-desc">Extrae pista de audio en MP3 a 320 kbps.</p>
+                  </div>
+                </button>
+                <button class="preset-card" type="button" data-op="compress">
+                  <span class="material-symbols-outlined" style="color:var(--primary);" aria-hidden="true">compress</span>
+                  <div>
+                    <p class="preset-title">Comprimir tamaño</p>
+                    <p class="preset-desc">Reduce peso del archivo con compresión CRF 24.</p>
+                  </div>
+                </button>
+              </div>
+
+              <div id="proc-trim-fields" class="row hidden">
+                <input id="proc-start" class="input" type="text" style="flex:1;" placeholder="Inicio 00:00:00">
+                <input id="proc-end" class="input" type="text" style="flex:1;" placeholder="Fin 00:00:30">
+              </div>
+
+              <div id="proc-resize-fields" class="row hidden">
+                <select id="proc-resolution" class="select" style="flex:1;">
+                  <option value="1080">1080p (Full HD)</option>
+                  <option value="720" selected>720p (HD)</option>
+                  <option value="480">480p (SD)</option>
+                </select>
+              </div>
+
+              <div class="row" style="margin-top:4px;">
+                <button id="proc-start-btn" class="btn primary" type="button" style="flex:1;">Procesar ahora</button>
+                <button id="proc-cancel-btn" class="btn danger" type="button" disabled>Cancelar</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. TALLER DE SUBTÍTULOS -->
+        <section id="view-subtitles" class="view" aria-label="Subtítulos">
+          <div class="toolbar-panel">
+            <div class="row">
+              <button id="sub-download-url-btn" class="btn primary" type="button">
+                <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                <span>Descargar desde URL</span>
+              </button>
+              <button id="sub-open-btn" class="btn" type="button">Abrir archivo (.srt/.vtt/.ass)</button>
+              <button id="sub-new-btn" class="btn" type="button">Nuevo</button>
+              <div class="spacer"></div>
+              <span id="sub-file-label" class="chip">Sin archivo</span>
+              <button id="sub-export-srt" class="btn" type="button">Exportar .SRT</button>
+              <button id="sub-export-vtt" class="btn" type="button">Exportar .VTT</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:52px;">#</th>
+                  <th style="width:145px;">Inicio</th>
+                  <th style="width:145px;">Fin</th>
+                  <th>Texto del subtítulo</th>
+                  <th style="width:54px;"></th>
+                </tr>
+              </thead>
+              <tbody id="sub-table-body"></tbody>
+            </table>
+          </div>
+
+          <div class="row">
+            <button id="sub-add-row" class="btn sm" type="button">+ Añadir línea</button>
+            <span id="sub-status" style="color:var(--muted);font-size:12px;">Edita los tiempos o el texto directamente en la tabla.</span>
+          </div>
+        </section>
+
+        <!-- 6. EXPORTAR DATOS -->
+        <section id="view-export" class="view" aria-label="Exportar Datos">
+          <div class="toolbar-panel">
+            <div class="row-nowrap">
+              <div class="omnibox">
+                <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">table_view</span>
+                <input id="exp-url" type="text" spellcheck="false" placeholder="URL de playlist, canal o video...">
+              </div>
+              <select id="exp-format" class="select">
+                <option value="csv">CSV UTF-8</option>
+                <option value="json">JSON</option>
+                <option value="excel">Excel (.xls)</option>
+              </select>
+              <button id="exp-fetch-btn" class="btn primary" type="button">Obtener datos</button>
+              <button id="exp-save-btn" class="btn" type="button" disabled>Descargar archivo</button>
+            </div>
+            <div id="exp-fields" class="row">
+              <label class="pill-toggle"><input type="checkbox" value="index" checked><span>Índice</span></label>
+              <label class="pill-toggle"><input type="checkbox" value="title" checked><span>Título</span></label>
+              <label class="pill-toggle"><input type="checkbox" value="url" checked><span>URL</span></label>
+              <label class="pill-toggle"><input type="checkbox" value="uploader" checked><span>Canal</span></label>
+              <label class="pill-toggle"><input type="checkbox" value="duration" checked><span>Duración</span></label>
+              <label class="pill-toggle"><input type="checkbox" value="viewCount"><span>Vistas</span></label>
+              <label class="pill-toggle"><input type="checkbox" value="uploadDate"><span>Fecha</span></label>
+              <div class="spacer"></div>
+              <span id="exp-count" class="chip">0 filas</span>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:52px;">#</th>
+                  <th>Título</th>
+                  <th>Canal</th>
+                  <th style="width:90px;">Duración</th>
+                  <th style="width:100px;">Vistas</th>
+                  <th style="width:100px;">Fecha</th>
+                  <th>URL (clic para copiar)</th>
+                </tr>
+              </thead>
+              <tbody id="exp-table-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 7. BIBLIOTECA -->
+        <section id="view-library" class="view" aria-label="Biblioteca">
+          <div class="toolbar-panel">
+            <div class="row">
+              <div class="omnibox" style="max-width:360px;">
+                <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">search</span>
+                <input id="lib-search" type="text" placeholder="Buscar por título, archivo o URL...">
+              </div>
+              <div id="lib-filters" class="row" style="gap:6px;">
+                <button class="chip clickable active" type="button" data-lib-filter="all">Todos</button>
+                <button class="chip clickable" type="button" data-lib-filter="youtube">YouTube</button>
+                <button class="chip clickable" type="button" data-lib-filter="tiktok">TikTok</button>
+                <button class="chip clickable" type="button" data-lib-filter="instagram">Instagram</button>
+                <button class="chip clickable" type="button" data-lib-filter="facebook">Facebook</button>
+                <button class="chip clickable" type="button" data-lib-filter="other">Otros</button>
+              </div>
+              <div class="spacer"></div>
+              <button id="lib-verify-btn" class="btn sm" type="button">Verificar archivos en disco</button>
+            </div>
+          </div>
+
+          <div id="lib-list" class="queue-list"></div>
+        </section>
+
+        <!-- 8. REGISTROS -->
+        <section id="view-logs" class="view" aria-label="Registros">
+          <div class="toolbar-panel">
+            <div class="row">
+              <div id="logs-filters" class="row" style="gap:6px;">
+                <button class="chip clickable active" type="button" data-log-filter="all">Todos</button>
+                <button class="chip clickable" type="button" data-log-filter="command">Comandos</button>
+                <button class="chip clickable" type="button" data-log-filter="success">Éxitos</button>
+                <button class="chip clickable" type="button" data-log-filter="info">Info</button>
+                <button class="chip clickable" type="button" data-log-filter="error">Errores</button>
+              </div>
+              <div class="spacer"></div>
+              <label class="pill-toggle">
+                <input id="logs-verbose" type="checkbox">
+                <span>Mostrar comandos completos (yt-dlp/ffmpeg)</span>
+              </label>
+              <button id="logs-export-btn" class="btn sm" type="button">Exportar .log</button>
+              <button id="logs-clear-btn" class="btn sm" type="button">Limpiar</button>
+            </div>
+          </div>
+
+          <div id="logs-list" class="logs-list" tabindex="0" aria-label="Consola de registros"></div>
+        </section>
+
+        <!-- 9. AJUSTES -->
+        <section id="view-settings" class="view" aria-label="Ajustes">
+          <div class="split-settings">
+            <nav class="settings-nav" aria-label="Secciones de ajustes">
+              <button class="settings-tab-btn active" type="button" data-stab="stab-general">
+                <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+                <span>General</span>
+              </button>
+              <button class="settings-tab-btn" type="button" data-stab="stab-codecs">
+                <span class="material-symbols-outlined" aria-hidden="true">video_settings</span>
+                <span>Descarga y Códecs</span>
+              </button>
+              <button class="settings-tab-btn" type="button" data-stab="stab-deps">
+                <span class="material-symbols-outlined" aria-hidden="true">memory</span>
+                <span>Dependencias</span>
+              </button>
+              <button class="settings-tab-btn" type="button" data-stab="stab-ext">
+                <span class="material-symbols-outlined" aria-hidden="true">extension</span>
+                <span>Extensión Navegador</span>
+              </button>
+            </nav>
+
+            <div>
+              <div id="stab-general" class="settings-pane active">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Tema de la aplicación</h3>
+                    <p>Elige apariencia oscura, clara o automática del sistema.</p>
+                  </div>
+                  <select id="set-theme" class="select">
+                    <option value="dark">Oscuro</option>
+                    <option value="light">Claro</option>
+                    <option value="system">Sistema</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Carpeta de descargas por defecto</h3>
+                    <p id="set-folder-desc">Destino donde se guardan tus archivos descargados.</p>
+                  </div>
+                  <div class="row">
+                    <input id="set-outputDir" class="input" type="text" style="width:280px;" readonly>
+                    <button id="set-choose-dir" class="btn sm" type="button">Cambiar</button>
+                    <button id="set-open-dir" class="btn sm" type="button">Abrir</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Formato predeterminado</h3>
+                    <p>Formato inicial en las barras de descarga.</p>
+                  </div>
+                  <select id="set-format" class="select">
+                    <option value="mp4">MP4</option>
+                    <option value="mkv">MKV</option>
+                    <option value="webm">WebM</option>
+                    <option value="mp3">MP3</option>
+                    <option value="m4a">M4A</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Calidad predeterminada</h3>
+                    <p>Resolución máxima deseada por defecto.</p>
+                  </div>
+                  <select id="set-quality" class="select">
+                    <option value="2160">4K (2160p)</option>
+                    <option value="1440">2K (1440p)</option>
+                    <option value="1080">1080p</option>
+                    <option value="720">720p</option>
+                    <option value="480">480p</option>
+                    <option value="best">Mejor disponible</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="stab-codecs" class="settings-pane">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Anti-congelamiento H.264/AAC + faststart</h3>
+                    <p>Evita congelamientos al adelantar videos en Windows y reproductores estándar.</p>
+                  </div>
+                  <label class="switch"><input id="set-compat" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Descargar subtítulos por defecto</h3>
+                    <p>Descarga automáticamente subtítulos en los idiomas configurados.</p>
+                  </div>
+                  <label class="switch"><input id="set-subs" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Idiomas de subtítulos</h3>
+                    <p>Códigos separados por coma (ej. es,en).</p>
+                  </div>
+                  <input id="set-sub-langs" class="input" type="text" style="width:140px;" value="es,en">
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>SponsorBlock (omitir patrocinios)</h3>
+                    <p>Elimina segmentos patrocinados y autopromoción al descargar.</p>
+                  </div>
+                  <label class="switch"><input id="set-sponsorblock" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Descargar playlists completas por defecto</h3>
+                    <p>Inicia en modo lista cuando pegas un enlace de playlist.</p>
+                  </div>
+                  <label class="switch"><input id="set-playlist" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+              </div>
+
+              <div id="stab-deps" class="settings-pane">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>yt-dlp.exe</h3>
+                    <p id="dep-ytdlp">Comprobando...</p>
+                  </div>
+                  <button id="deps-update-btn" class="btn primary sm" type="button">Actualizar yt-dlp</button>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>ffmpeg.exe</h3>
+                    <p id="dep-ffmpeg">Comprobando...</p>
+                  </div>
+                  <span class="chip ok">Integrado</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>ffprobe.exe</h3>
+                    <p id="dep-ffprobe">Comprobando...</p>
+                  </div>
+                  <span class="chip ok">Integrado</span>
+                </div>
+              </div>
+
+              <div id="stab-ext" class="settings-pane">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Puente HTTP Local sin CORS</h3>
+                    <p id="ext-status-copy">Escuchando en http://127.0.0.1:48921 (solo loopback).</p>
+                  </div>
+                  <button id="ext-open-dir-btn" class="btn sm" type="button">Abrir carpeta extension/</button>
+                </div>
+                <div class="panel">
+                  <strong style="display:block;margin-bottom:8px;">Guía rápida de instalación (3 pasos)</strong>
+                  <ol style="margin:0;padding-left:18px;color:var(--muted);line-height:1.7;">
+                    <li>Abre <code>chrome://extensions</code> o <code>edge://extensions</code> y activa el <strong>Modo desarrollador</strong>.</li>
+                    <li>Pulsa <strong>Cargar descomprimida</strong> y selecciona la carpeta <code>extension/</code>.</li>
+                    <li>Haz clic en el icono de Tools Download en cualquier video para enviarlo directo a la cola.</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. SOPORTE, ACERCA DE Y LEGAL (VISTA COMPLETA SIN MODALES) -->
+        <section id="view-about" class="view" aria-label="Soporte y Legal">
+          <div class="split-about">
+            <!-- Columna Izquierda 38%: Identidad, Soporte y Guía Rápida -->
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="panel">
+                <div class="row" style="margin-bottom:14px;">
+                  <img src="../../img/logo.png" alt="Tools Download" width="44" height="44" style="border-radius:10px;">
+                  <div>
+                    <div class="row" style="gap:8px;">
+                      <strong style="font-size:16px;">Tools Download</strong>
+                      <span id="about-version" class="chip ok">v1.0.0</span>
+                    </div>
+                    <span style="color:var(--muted);font-size:12px;">100% local · sin telemetría · Licencia MIT</span>
+                  </div>
+                </div>
+
+                <div class="about-info-row">
+                  <span style="color:var(--muted);">Desarrollador</span>
+                  <strong id="about-author">Kevin Jesus Coyote Gil (@KevinGil12C / kevscl)</strong>
+                </div>
+                <div class="about-info-row">
+                  <span style="color:var(--muted);">Sitio Web</span>
+                  <button class="status-link" type="button" data-external="https://kevscl.com" style="color:var(--focus-border,var(--primary));font-weight:600;">https://kevscl.com</button>
+                </div>
+                <div class="about-info-row">
+                  <span style="color:var(--muted);">Repositorio Oficial</span>
+                  <button class="status-link" type="button" data-external="https://github.com/KevinGil12C/tools-download" style="color:var(--focus-border,var(--primary));font-weight:600;">KevinGil12C/tools-download</button>
+                </div>
+                <div class="about-info-row">
+                  <span style="color:var(--muted);">Soporte Técnico</span>
+                  <strong id="about-email-text">developer@kevscl.com</strong>
+                </div>
+
+                <div class="row" style="margin-top:14px;">
+                  <button id="about-copy-email" class="btn sm" type="button" style="flex:1;">
+                    <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">content_copy</span>
+                    <span>Copiar correo</span>
+                  </button>
+                  <button id="about-send-email" class="btn primary sm" type="button" data-external="mailto:developer@kevscl.com" style="flex:1;">
+                    <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">mail</span>
+                    <span>Enviar correo</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="row" style="justify-content:space-between;">
+                  <strong style="font-size:13px;">Guía Rápida de Uso (3 Pilares)</strong>
+                </div>
+                <div class="segmented" role="tablist" aria-label="Pilares de uso">
+                  <button class="seg-btn active" type="button" data-guide-tab="guide-gui">Interfaz GUI</button>
+                  <button class="seg-btn" type="button" data-guide-tab="guide-cli">Terminal CLI</button>
+                  <button class="seg-btn" type="button" data-guide-tab="guide-ext">Extensión</button>
+                </div>
+
+                <div id="guide-gui" class="guide-pane" style="display:flex;flex-direction:column;gap:8px;color:var(--muted);font-size:12.5px;">
+                  <p style="margin:0;">1. Pega cualquier URL en <strong>YouTube y Playlists</strong> o <strong>Descarga Universal</strong>.</p>
+                  <p style="margin:0;">2. Elige <strong>Vídeo/Audio</strong>, calidad y mantén <strong>H.264 + AAC</strong> activo para evitar congelamientos.</p>
+                  <p style="margin:0;">3. Usa el <strong>Taller FFmpeg</strong> para reparar, recortar o comprimir videos locales sin internet.</p>
+                </div>
+
+                <div id="guide-cli" class="guide-pane hidden" style="display:flex;flex-direction:column;gap:8px;">
+                  <div class="code-snippet">
+                    <code>tools-download --url="https://youtu.be/..." --format=mp4 --quality=1080</code>
+                    <button class="icon-btn" type="button" data-copy-text='tools-download --url="https://youtu.be/..." --format=mp4 --quality=1080' title="Copiar comando">
+                      <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
+                    </button>
+                  </div>
+                  <div class="code-snippet">
+                    <code>tools-download --url="https://youtu.be/..." --format=mp3 --subs=es,en</code>
+                    <button class="icon-btn" type="button" data-copy-text='tools-download --url="https://youtu.be/..." --format=mp3 --subs=es,en' title="Copiar comando">
+                      <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
+                    </button>
+                  </div>
+                  <div class="code-snippet">
+                    <code>tools-download --url="https://youtu.be/..." --export-json="meta.json"</code>
+                    <button class="icon-btn" type="button" data-copy-text='tools-download --url="https://youtu.be/..." --export-json="meta.json"' title="Copiar comando">
+                      <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="guide-ext" class="guide-pane hidden" style="display:flex;flex-direction:column;gap:8px;color:var(--muted);font-size:12.5px;">
+                  <p style="margin:0;">La extensión Manifest V3 envía la pestaña actual al puente local <code>http://127.0.0.1:48921</code> sin inyectar scripts en las páginas.</p>
+                  <button id="about-open-ext-btn" class="btn sm" type="button">Abrir carpeta extension/</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Columna Derecha 62%: Visor Completo de Términos y Licencia -->
+            <div class="panel" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="row" style="justify-content:space-between;">
+                <strong style="font-size:14px;">Términos, Condiciones y Licencia (EULA)</strong>
+                <button id="about-copy-legal" class="btn sm" type="button">
+                  <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">content_copy</span>
+                  <span>Copiar texto legal</span>
+                </button>
+              </div>
+
+              <div class="row">
+                <div class="omnibox" style="max-width:240px;height:32px;">
+                  <span class="material-symbols-outlined" style="font-size:16px;color:var(--muted);" aria-hidden="true">search</span>
+                  <input id="eula-search" type="text" placeholder="Buscar en términos...">
+                </div>
+                <button class="chip clickable" type="button" data-eula-jump="1">1. Licencia MIT</button>
+                <button class="chip clickable" type="button" data-eula-jump="2">2. Uso Responsable</button>
+                <button class="chip clickable" type="button" data-eula-jump="3">3. Privacidad 100% Local</button>
+                <button class="chip clickable" type="button" data-eula-jump="4">4. Exención de Garantías</button>
+                <button class="chip clickable" type="button" data-eula-jump="5">5. Soporte Oficial</button>
+              </div>
+
+              <div id="eula-content" class="eula-reader" tabindex="0">Cargando términos y condiciones...</div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="status-bar">
+        <div class="status-bar-left">
+          <span id="sb-state">Listo</span>
+          <span id="sb-path" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+        </div>
+        <div class="status-bar-right">
+          <span id="sb-version">v1.0.0</span>
+          <button id="sb-support" class="status-link" type="button" data-external="mailto:developer@kevscl.com">developer@kevscl.com</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <script src="./vendor/sweetalert2.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

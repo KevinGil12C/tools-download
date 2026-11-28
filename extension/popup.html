@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tools Download</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header class="header">
+      <img src="icon.png" alt="" width="36" height="36">
+      <div>
+        <h1>Tools Download</h1>
+        <p>Enviar página actual</p>
+      </div>
+    </header>
+
+    <label class="field" for="page-url">
+      <span>URL detectada</span>
+      <input id="page-url" type="text" readonly spellcheck="false" placeholder="Abre una página web">
+    </label>
+
+    <div class="row">
+      <label class="field" for="format">
+        <span>Formato</span>
+        <select id="format">
+          <option value="mp4">MP4</option>
+          <option value="mkv">MKV</option>
+          <option value="webm">WebM</option>
+          <option value="mp3">MP3</option>
+          <option value="m4a">M4A</option>
+        </select>
+      </label>
+      <label class="field" for="quality">
+        <span>Calidad</span>
+        <select id="quality">
+          <option value="2160">2160p</option>
+          <option value="1440">1440p</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+          <option value="best">Mejor</option>
+        </select>
+      </label>
+    </div>
+
+    <label class="check" for="playlist">
+      <input id="playlist" type="checkbox">
+      <span>Descargar playlist completa</span>
+    </label>
+
+    <button id="send" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 18h14v2H5z"></path>
+      </svg>
+      <span>Descargar con la app</span>
+    </button>
+
+    <p id="status" class="status" role="status" aria-live="polite">
+      La aplicación debe estar abierta.
+    </p>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

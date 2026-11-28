@@ -1,0 +1,61 @@
+﻿================================================================================
+TÉRMINOS Y CONDICIONES DE USO Y ACUERDO DE LICENCIA DE SOFTWARE
+TOOLS DOWNLOAD (GUI + CLI + EXTENSIÓN DE NAVEGADOR)
+================================================================================
+
+Desarrollador y Titular: Kevin Jesus Coyote Gil (@KevinGil12C / kevscl)
+Sitio Web Oficial:       https://kevscl.com
+Repositorio Oficial:     https://github.com/KevinGil12C/tools-download
+Soporte Técnico:         developer@kevscl.com
+Copyright © 2026 Kevin Jesus Coyote Gil. Todos los derechos reservados.
+
+--------------------------------------------------------------------------------
+1. CONCESIÓN DE LICENCIA
+--------------------------------------------------------------------------------
+Se concede permiso gratuito a cualquier persona que obtenga una copia de este
+software y los archivos de documentación asociados ("Tools Download") para
+utilizarlo sin restricciones en entornos personales, académicos o internos,
+sujeto a las condiciones de la Licencia MIT y los presentes términos.
+
+--------------------------------------------------------------------------------
+2. USO RESPONSABLE Y PROPIEDAD INTELECTUAL DE TERCEROS
+--------------------------------------------------------------------------------
+Tools Download es una herramienta técnica de interoperabilidad multimedia que
+integra motores de código abierto (yt-dlp y FFmpeg) para gestionar descargas y
+conversión de formatos locales.
+- El usuario final es el único responsable del uso que dé al software y del
+  contenido que descargue o procese mediante el mismo.
+- El usuario se compromete a respetar los derechos de autor, licencias y
+  términos de servicio de las plataformas de origen, limitando su uso a
+  material de dominio público, licencias Creative Commons, contenido propio o
+  copias privadas permitidas por la legislación aplicable.
+
+--------------------------------------------------------------------------------
+3. PRIVACIDAD Y SEGURIDAD (CERO TELEMETRÍA)
+--------------------------------------------------------------------------------
+Tools Download se ejecuta de manera 100% local en el equipo del usuario:
+- No recopila historial de navegación, enlaces descargados ni datos personales.
+- No envía información a servidores externos ni contiene publicidad o software
+  no deseado de terceros.
+- El puente HTTP local (127.0.0.1:48921) opera exclusivamente en interfaz de
+  bucle invertido (localhost) para comunicar la extensión oficial con la app.
+
+--------------------------------------------------------------------------------
+4. EXENCIÓN DE GARANTÍAS Y LIMITACIÓN DE RESPONSABILIDAD
+--------------------------------------------------------------------------------
+EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍA DE NINGÚN TIPO, EXPRESA O
+IMPLÍCITA. EN NINGÚN CASO EL AUTOR O TITULAR DE LOS DERECHOS SERÁ RESPONSABLE
+POR RECLAMACIONES, DAÑOS U OTRAS RESPONSABILIDADES DERIVADAS DEL USO O MAL USO
+DEL SOFTWARE.
+
+--------------------------------------------------------------------------------
+5. SOPORTE TÉCNICO Y CONTACTO
+--------------------------------------------------------------------------------
+Para reportar incidencias, solicitar asistencia técnica o verificar versiones
+oficiales libres de modificaciones de terceros:
+- Correo de Soporte: developer@kevscl.com
+- Web Oficial:       https://kevscl.com
+- Código Fuente:     https://github.com/KevinGil12C/tools-download
+
+Al hacer clic en "Acepto" y continuar con la instalación, usted declara haber
+leído y aceptado estos Términos y Condiciones. 

@@ -1,0 +1,121 @@
+{
+  "name": "tools-download",
+  "version": "1.0.0",
+  "description": "Descargador de video y audio híbrido (GUI + CLI) para Windows, portable y con instalador NSIS.",
+  "main": "src/main/main.js",
+  "private": true,
+  "author": {
+    "name": "Kevin Jesus Coyote Gil",
+    "email": "developer@kevscl.com",
+    "url": "https://kevscl.com"
+  },
+  "license": "MIT",
+  "homepage": "https://kevscl.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KevinGil12C/tools-download.git"
+  },
+  "bugs": {
+    "url": "https://github.com/KevinGil12C/tools-download/issues"
+  },
+  "keywords": [
+    "electron",
+    "yt-dlp",
+    "ffmpeg",
+    "downloader",
+    "cli",
+    "portable",
+    "nsis",
+    "windows"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "fetch:bin": "node scripts/fetch-binaries.js",
+    "assets": "node scripts/generate-assets.js",
+    "build:dir": "npm run fetch:bin && electron-builder --win --dir",
+    "build:portable": "npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win portable",
+    "build:installer": "npm run fetch:bin && electron-builder --win nsis",
+    "build:win": "npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win"
+  },
+  "dependencies": {
+    "electron-store": "^8.2.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.kevingil12c.toolsdownload",
+    "productName": "Tools Download",
+    "copyright": "Copyright © 2026 Kevin Jesus Coyote Gil",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "img/**/*",
+      "build/license.txt",
+      "package.json",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/bin",
+        "to": "bin",
+        "filter": [
+          "*.exe"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "img/icon.ico",
+      "executableName": "tools-download",
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false,
+      "signtoolOptions": {
+        "publisherName": "Kevin Jesus Coyote Gil (kevscl)"
+      }
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tools Download",
+      "license": "build/license.txt",
+      "include": "build/installer.nsh",
+      "installerIcon": "img/icon.ico",
+      "uninstallerIcon": "img/icon.ico",
+      "installerHeaderIcon": "img/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Tools-Download-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Tools-Download-Portable.${ext}",
+      "requestExecutionLevel": "user"
+    }
+  }
+}

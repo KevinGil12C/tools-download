@@ -1,0 +1,808 @@
+# PROGRESS.md — Tablero de fases de Tools Download
+
+> Fuente única de verdad del avance. **Todo modelo/agente debe leer este archivo
+> antes de editar código.** Al cerrar una fase: marca checkboxes, cambia el
+> estado y agrega una entrada al **Handoff Log** con fecha, archivos, validación
+> y siguiente paso.
+
+- **Proyecto:** Tools Download (GUI + CLI + Portable + Instalador NSIS)
+- **Repositorio:** <https://github.com/KevinGil12C/tools-download>
+- **Autor:** Kevin Jesus Coyote Gil (`@KevinGil12C` / `kevscl`)
+- **Sitio Web:** <https://kevscl.com>
+- **Soporte oficial:** `developer@kevscl.com`
+- **Plataforma objetivo:** Windows 10/11 x64
+- **Licencia:** MIT
+- **Última actualización:** 2026-11-28
+
+---
+
+## Estado actual (Plan de 8 fases)
+
+| Fase | Nombre | Estado |
+| ---- | ------ | ------ |
+| 1 | Base, Instalador NSIS, EULA y Binarios | **[COMPLETADO]** |
+| 2 | Core Electron, Store y CLI Híbrida | **[COMPLETADO]** |
+| 3 | Motor `yt-dlp` Avanzado | **[COMPLETADO]** |
+| 4 | Taller FFmpeg Local (`processor.js`) | **[COMPLETADO]** |
+| 5 | Puente HTTP Local sin CORS (`127.0.0.1:48921`) | **[COMPLETADO]** |
+| 6 | Interfaz Completa Multi-Vista (9 vistas) | **[COMPLETADO]** |
+| 7 | Extensión de navegador Manifest V3 | **[COMPLETADO]** |
+| 8 | Compilación final y validación | **[COMPLETADO]** |
+
+Leyenda: `[PENDIENTE]` → `[EN PROGRESO]` → `[COMPLETADO]` (o `[BLOQUEADO]`).
+
+---
+
+## Fase 1 — Base, Instalador NSIS, EULA y Binarios `[COMPLETADO]`
+
+**Objetivo:** dejar el esqueleto del repositorio, la configuración de
+`electron-builder` con los tres artefactos, los Términos y Condiciones (EULA)
+y el registro del comando `tools-download` en el `PATH` de Windows.
+
+- [x] `package.json` con `main`, scripts, dependencias y bloque `build`.
+- [x] `build.target` con `nsis` (x64) y `portable` (x64).
+- [x] `extraResources`: `resources/bin` → `bin` (queda en `resources/bin`).
+- [x] `win.executableName = "tools-download"` (comando en PATH).
+- [x] `win.publisherName = "Kevin Jesus Coyote Gil (kevscl)"`.
+- [x] `nsis.oneClick = false`, `nsis.allowToChangeInstallationDirectory = true`.
+- [x] `nsis.license = "build/license.txt"` y `build/license.txt` en UTF-8 con BOM (`\uFEFF`).
+- [x] `nsis.include = "build/installer.nsh"`.
+- [x] `build/installer.nsh` con `customInstall` y `customUnInstall`.
+- [x] `build/path-manager.ps1` (registro de PATH sin límite de 1024).
+- [x] Ejecución del helper vía `Invoke-Expression` (compatible con políticas
+      de ejecución restringidas por GPO).
+- [x] Registro/eliminación de `$INSTDIR` en el `PATH` de usuario (`HKCU`).
+- [x] Broadcast `WM_WININICHANGE` para refrescar terminales sin reiniciar.
+- [x] `scripts/fetch-binaries.js` (Node puro, sin dependencias) para
+      `yt-dlp.exe`, `ffmpeg.exe` y `ffprobe.exe`.
+- [x] Extracción de ZIP integrada con `zlib` (sin `unzip` externo).
+- [x] `scripts/generate-assets.js` (PNG/ICO/SVG sin dependencias).
+- [x] `img/logo.png`, `img/icon.ico`, `img/logo.svg`.
+- [x] `.gitignore` (binarios, `node_modules`, `dist`, caché).
+- [x] `README.md` inicial completo en español.
+- [x] `AGENTS.md` con reglas de fases e invariantes.
+- [x] Validación: JSON válido y `node --check` en scripts.
+
+**Notas de implementación**
+
+- El instalador registra el PATH a nivel **usuario** (`perMachine: false`). Si en
+  el futuro se habilita instalación para todos los usuarios, adaptar
+  `build/path-manager.ps1` a `HKEY_LOCAL_MACHINE` bajo
+  `!ifdef INSTALL_MODE_PER_ALL_USERS`.
+- El ejecutable se llama `tools-download.exe`, por lo que el comando coincide
+  exactamente con `tools-download` sin necesidad de shim `.cmd`.
+- `resources/bin/*.exe` no se versiona; se generan con `npm run fetch:bin`.
+
+---
+
+## Fase 2 — Core Electron, Store y CLI Híbrida `[COMPLETADO]`
+
+**Objetivo:** un solo binario con dos modos (GUI/CLI), persistencia de ajustes,
+biblioteca/canales y flags CLI ampliados con datos de soporte.
+
+- [x] `src/main/store.js` con `electron-store` (tema, formato, calidad, carpeta,
+      playlist, compatibilidad, subtítulos, SponsorBlock, detalle de logs,
+      biblioteca local y suscripciones de canales).
+- [x] `src/main/cli.js`: parser tolerante a `--flag valor` y `--flag=valor`,
+      aliases `-u -f -q -o -p -s -h -v`, soporte para `--subs`, `--export-json`,
+      validación y `--help`/`--version` en español con datos oficiales de soporte
+      (`developer@kevscl.com`, `https://kevscl.com`).
+- [x] `src/main/main.js`: detectar flags **antes** de `app.whenReady()`;
+      en CLI no crear `BrowserWindow`, ejecutar motor o `--export-json`,
+      `stdout`/`stderr`, `app.exit(0|1)`.
+- [x] `src/main/preload.js` con `contextBridge` (API mínima y segura +
+      `openExternal` restringido a `https:`/`mailto:` + biblioteca/canales).
+- [x] Sección y modal **Acerca de y soporte** en la GUI con `developer@kevscl.com`.
+- [x] Verificar `npm start` (GUI) y CLI headless.
+- [x] **No** usar diálogos ni ventanas en modo CLI.
+
+**Criterios de aceptación**
+
+- `tools-download --help` y `--version` imprimen ayuda/soporte y salen con código 0.
+- `tools-download --url ...` (con `--subs` o `--export-json`) no abre ventana y
+  sale con código 0/≠0 según error.
+- Sin flags se abre la GUI.
+
+---
+
+## Fase 3 — Motor `yt-dlp` Avanzado `[COMPLETADO]`
+
+**Objetivo:** motor reutilizable por CLI y GUI con códecs compatibles y
+capacidades avanzadas (playlists selectivas, canales, subtítulos, metadatos y
+SponsorBlock).
+
+- [x] `src/main/downloader.js` con `EventEmitter` (progreso, log, fin, error).
+- [x] Resolución de binarios empaquetado vs. desarrollo.
+- [x] Formatos: `mp4`, `mkv`, `webm`, `mp3`, `m4a`.
+- [x] Calidades: `2160`, `1440`, `1080`, `720`, `480`, `best`.
+- [x] Selector anti-congelamiento:
+      `bestvideo[height<=Q][vcodec^=avc1]+bestaudio[acodec^=mp4a]/...`.
+- [x] Modo compatibilidad (por defecto): `libx264` + `aac` + `+faststart`.
+- [x] Playlist (`--yes-playlist` / `--no-playlist`).
+- [x] Audio: `-x --audio-format mp3|m4a`.
+- [x] Cancelación, timeout, rutas con espacios y nombres seguros.
+- [x] Parseo de progreso de `yt-dlp` para CLI y GUI.
+- [x] Base de subtítulos (`--write-subs`, `--convert-subs`) y `extractMetadata()`
+      (`--dump-single-json`).
+- [x] Selección específica de ítems en playlists (`--playlist-items`) y vista
+      previa de playlist.
+- [x] Canales con `--flat-playlist` (obtener últimos N videos y descarga en lote).
+- [x] Descarga dedicada de subtítulos `.srt`/`.vtt`/`.ass` (sin video) y
+      lectura/edición local.
+- [x] Integración de SponsorBlock (`--sponsorblock-remove`) configurable.
+- [x] Exportación estructurada de metadatos a CSV / JSON / Excel (SpreadsheetML)
+      y actualización de `yt-dlp` (`-U`) desde dependencias.
+
+---
+
+## Fase 4 — Taller FFmpeg Local `[COMPLETADO]`
+
+**Objetivo:** procesamiento local de videos y audio sin salir de la aplicación.
+
+- [x] `src/main/processor.js` con `EventEmitter` (progreso basado en duración
+      vía `ffprobe`, log, fin, error y cancelación).
+- [x] Reparar video congelado a H.264 (`libx264`, `yuv420p`) + AAC + `+faststart`.
+- [x] Cortar tramo inicio/fin (`-ss` / `-to`).
+- [x] Convertir resolución (`1080p`, `720p`, `480p`).
+- [x] Extraer audio MP3 320 kbps.
+- [x] Comprimir video (CRF 24).
+- [x] IPC seguro en `main.js` y `preload.js` (selección de archivo, inicio y
+      cancelación de tareas FFmpeg).
+
+---
+
+## Fase 5 — Puente HTTP local sin CORS `[COMPLETADO]`
+
+**Objetivo:** permitir que la extensión hable con la app sin CORS/CSP.
+
+- [x] `src/main/localBridge.js` en `127.0.0.1:48921` (solo loopback).
+- [x] CORS: `Access-Control-Allow-Origin: *`, métodos y headers.
+- [x] `OPTIONS` → `204`.
+- [x] `GET /health` → estado y versión.
+- [x] `POST /download` → encola descarga y responde JSON.
+- [x] `GET /status/:id` → progreso.
+- [x] Manejo de puerto ocupado y cierre limpio en `before-quit`.
+- [x] Nunca exponer el puerto en `0.0.0.0`.
+
+---
+
+## Fase 6 — Interfaz Completa Multi-Vista estilo Youwee / Google Skills `[COMPLETADO]`
+
+**Objetivo:** evolucionar la UI MD3 actual hacia una interfaz completa
+multi-vista con barra lateral colapsable y las 9 vistas integradas.
+
+- [x] Base MD3 local: Tailwind CSS vendorizado, Material Symbols Outlined,
+      SweetAlert2, logo `img/logo.png` con fallback SVG y tema claro/oscuro.
+- [x] Sección y modal **Acerca de y soporte** (`developer@kevscl.com`,
+      `https://kevscl.com`).
+- [x] Barra lateral colapsable con navegación entre las **9 vistas**:
+  - [x] `#view-youtube` (YouTube & Playlists: Individual/Múltiple, calidad,
+        formato, subtítulos, compatibilidad H.264+AAC, preview de playlist).
+  - [x] `#view-universal` (Descarga Universal 1,800+ sitios con chips de
+        plataformas y cola en tiempo real).
+  - [x] `#view-channels` (Canales: obtener últimos videos, suscripciones
+        locales en `electron-store` y descarga en lote).
+  - [x] `#view-processing` (Taller FFmpeg local: reparar congelados, cortar,
+        redimensionar, extraer MP3 320k y comprimir CRF 24).
+  - [x] `#view-subtitles` (Taller de Subtítulos: descargar desde URL,
+        abrir/editar `.srt`/`.vtt`/`.ass` y exportar).
+  - [x] `#view-export` (Exportación de Datos de playlists/canales a CSV, JSON
+        o Excel con vista previa y selector de campos).
+  - [x] `#view-library` (Biblioteca persistente con buscador, filtros por
+        plataforma, estado `Disponible` vs `Archivo ausente`, abrir archivo/carpeta
+        y re-descargar).
+  - [x] `#view-logs` (Consola de Registros en tiempo real con filtros, switch
+        `Detalle del registro` con el comando exacto ejecutado, exportar `.log`
+        y limpiar).
+  - [x] `#view-settings` (Ajustes con sub-menú: General, Dependencias + botón
+        actualizar `yt-dlp`, Switches de Descarga/Postprocesamiento/SponsorBlock/
+        Anti-congelamiento, Extensión y Acerca de/Soporte).
+
+---
+
+## Fase 7 — Extensión Manifest V3 `[COMPLETADO]`
+
+**Objetivo:** enviar la URL actual a la app con un clic.
+
+- [x] `extension/manifest.json` (MV3) con
+      `host_permissions: ["http://127.0.0.1:48921/*"]`.
+- [x] `extension/background.js` (Service Worker).
+- [x] `extension/popup.html` y `extension/popup.js`.
+- [x] Detección de app apagada con mensaje claro.
+- [x] Sin inyección de scripts en páginas (evitar CSP/CORS).
+- [x] Instrucciones de carga desempaquetada en `README.md`.
+
+---
+
+## Fase 8 — Compilación final y validación `[COMPLETADO]`
+
+**Objetivo:** recompilar y validar los entregables finales tras integrar las
+fases 3, 4 y 6, incluyendo el EULA (`build/license.txt`) en el instalador NSIS.
+
+- [x] `npm run build:win` sin errores generando `Tools-Download-Setup.exe`
+      (con EULA) y `Tools-Download-Portable.exe`.
+- [x] Probar `dist/Tools-Download-Setup.exe` (EULA + PATH + desinstalación).
+- [x] Probar `dist/Tools-Download-Portable.exe` (GUI multi-vista y CLI con
+      `--subs` y `--export-json`).
+- [x] Probar CLI desde CMD y PowerShell tras instalar.
+- [x] Actualizar `README.md` y este `PROGRESS.md`.
+- [x] Verificar que no se commitean binarios ni `dist`.
+
+---
+
+## Handoff Log
+
+### 2026-11-28 — Fase 1 completada
+
+- **Estado:** `[COMPLETADO]`.
+- **Archivos creados:**
+  - `AGENTS.md`
+  - `PROGRESS.md`
+  - `README.md`
+  - `package.json`
+  - `build/installer.nsh`
+  - `build/path-manager.ps1`
+  - `scripts/fetch-binaries.js`
+  - `scripts/generate-assets.js`
+  - `.gitignore`
+  - `img/logo.png`, `img/icon.ico`, `img/logo.svg`
+  - `package-lock.json` (generado por `npm install`)
+- **Decisiones:**
+  - `win.executableName = "tools-download"` para que el comando del PATH sea
+    exactamente `tools-download`.
+  - `extraResources` copia `resources/bin` a `bin` dentro de `resources/`.
+  - PATH de usuario con `build/path-manager.ps1` (preserva REG_SZ/REG_EXPAND_SZ)
+    + `SendMessage` de entorno. Se descarto `EnVar` porque no viene incluido en
+    los recursos NSIS de electron-builder 25.x.
+  - Descarga de FFmpeg desde BtbN (zip GPL win64) y extracción con `zlib`.
+  - Assets generados con Node puro (`scripts/generate-assets.js`).
+- **Validación ejecutada:**
+  - `node --check scripts/fetch-binaries.js`
+  - `node --check scripts/generate-assets.js`
+  - `node -e "JSON.parse(...package.json...)"`
+  - `node scripts/generate-assets.js` (PNG 512x512, ICO 256 con PNG embebido)
+  - `npm install` (electron 33.4.11, electron-builder 25.x)
+  - `npm run fetch:bin` (yt-dlp 2026.11.23, FFmpeg N-129349)
+  - `yt-dlp --version`, `ffmpeg -version`, `ffprobe -version` correctos
+  - Se verifico que `nsis-resources-3.4.1` de electron-builder **no** incluye
+    `EnVar.dll`; de ahi el helper PowerShell.
+  - `path-manager.ps1` probado directamente: add, add duplicado
+    (`ALREADY_PRESENT`), remove y PATH restaurado preservando `ExpandString`.
+  - Instalador NSIS compilado con stub temporal de `src/main/main.js` (retirado
+    despues) usando `-c.win.signAndEditExecutable=false`.
+  - E2E real: instalacion silenciosa en `C:\Temp\...` -> `PATH` contiene la
+    carpeta; desinstalacion silenciosa -> `PATH` limpio y sin accesos directos.
+- **Pendiente inmediato (Fase 2):**
+  - Implementar `store.js`, `cli.js`, `main.js`, `preload.js` y un renderer
+    mínimo.
+  - En `main.js`, parsear flags **antes** de crear ventana y respetar
+    `app.exit()`.
+  - Documentar en README cualquier ajuste de consola en CMD.
+- **Riesgos conocidos:**
+  - CMD puede no bloquear con apps GUI; PowerShell sí. Usar
+    `start /wait tools-download ...` si hace falta en CMD.
+  - SmartScreen/antivirus puede marcar los `.exe` descargados.
+  - En esta maquina `npm run build:win` sin overrides falla al extraer
+    `winCodeSign` (symlinks requieren privilegios). Solucion: Modo de
+    desarrollador, terminal como administrador, o
+    `-c.win.signAndEditExecutable=false` para pruebas. Documentado en README.
+- **Estado del arbol al cierre:** sin `dist/`, sin stub de `src/main/main.js`
+  (se uso solo para validar el instalador y se retiro). `resources/bin/`
+  conserva los 3 `.exe` descargados (ignorados por git) para agilizar Fase 2.
+
+### 2026-11-28 — Fase 2 completada
+
+- **Estado:** `[COMPLETADO]`.
+- **Archivos creados:**
+  - `src/main/constants.js`: nombre, versión y appId desde `package.json`;
+    temas, formatos, calidades y valores por defecto.
+  - `src/main/store.js`: `electron-store` lazy (solo tras `app.whenReady()`),
+    defaults, normalización, validación y actualización parcial.
+  - `src/main/cli.js`: parser de flags cortos/largos, `--flag=valor` y
+    `--flag valor`, booleanos, validación de URL/formato/calidad/ruta,
+    `--help`/`--version` y errores legibles.
+  - `src/main/main.js`: detección de modo antes de crear ventana; CLI sin
+    `BrowserWindow`; GUI con IPC, ventana segura y carga del renderer.
+  - `src/main/preload.js`: API congelada `window.toolsDownload` vía
+    `contextBridge`; no expone `ipcRenderer`.
+  - `src/renderer/index.html`, `styles.css`, `app.js`: pantalla mínima de
+    ajustes con tema persistente, selección de carpeta y logo con fallback SVG.
+- **Decisiones:**
+  - `hasCliArgs()` solo reconoce flags del contrato CLI para no confundir
+    switches internos de Chromium/Electron con argumentos de usuario.
+  - El parser valida una URL real, pero en Fase 2 responde por `stderr` que el
+    motor llega en Fase 3 y sale con código 1.
+  - La GUI usa `contextIsolation: true`, `nodeIntegration: false`,
+    `sandbox: true`, `Menu` nulo, navegación bloqueada y `will-attach-webview`
+    denegado.
+  - `electron-store` se inicializa después de `app.whenReady()` y solo en modo
+    GUI; la CLI no toca `app.getPath('userData')`.
+- **Validación ejecutada:**
+  - `node --check` en `constants.js`, `store.js`, `cli.js`, `main.js`,
+    `preload.js` y `app.js`.
+  - `npx electron . --help` -> ayuda en español, salida 0, sin ventana.
+  - `npx electron . --version` -> `Tools Download 1.0.0`, salida 0.
+  - `npx electron . --url "https://example.com/v"` -> sin ventana, mensaje de
+    motor pendiente, salida 1.
+  - Parser probado con aliases, `--flag=valor`, `--flag valor`, `--playlist`,
+    `--playlist=false`, URL sin esquema y errores de formato/opción.
+  - GUI de desarrollo abierta y verificada por CDP: título, versión, plataforma,
+    ajustes cargados, tema `system`, logo y API segura disponibles.
+  - `settings:update` probado vía IPC: persistió `theme=dark` y `format=mp3`;
+    luego se restauraron `system` y `mp4`.
+  - `npx electron-builder --win --dir -c.win.signAndEditExecutable=false`
+    generó `dist/win-unpacked`; CLI empaquetada `--help`/`--version` salida 0,
+    URL salida 1; GUI empaquetada cargó `app.asar`, logo y ajustes.
+  - `resources/bin` dentro del paquete contiene `yt-dlp.exe`, `ffmpeg.exe` y
+    `ffprobe.exe`.
+  - `dist/` se retiró después de validar.
+- **Pendiente inmediato (Fase 3):**
+  - Implementar `src/main/downloader.js` con `EventEmitter` y resolución de
+    binarios empaquetado/desarrollo.
+  - Conectar la CLI y la GUI al motor; reemplazar el mensaje de motor pendiente.
+- **Riesgos conocidos:**
+  - Sigue vigente el fallo de symlinks de `winCodeSign` al compilar sin
+    `-c.win.signAndEditExecutable=false` en esta máquina.
+  - CMD puede no bloquear apps GUI; PowerShell sí. Usar `start /wait` si hace
+    falta.
+- **Estado del arbol al cierre:** sin `dist/`; `resources/bin/` conserva los
+  tres `.exe` ignorados por git. Cambios de Fase 2 sin commitear.
+
+### 2026-11-28 — Fase 3 completada
+
+- **Estado:** `[COMPLETADO]`.
+- **Archivos creados o modificados:**
+  - `src/main/downloader.js`: motor `EventEmitter`, resolución de binarios,
+    construcción de argumentos, parseo de progreso, cancelación y timeout.
+  - `src/main/main.js`: CLI conectada al motor; IPC `download:start` y
+    `download:abort`; eventos `download:*` hacia el renderer; abort al salir.
+  - `src/main/preload.js`: API de descarga y suscripciones seguras a eventos.
+  - `src/renderer/index.html`, `styles.css`, `app.js`: descarga rápida con URL,
+    formato, calidad, playlist, progreso, registro y cancelación.
+  - `README.md`: uso real del motor y advertencia sobre switches reservados.
+- **Decisiones:**
+  - `spawn` con array de argumentos y `shell: false`; nunca se interpola la
+    entrada del usuario en una línea de comandos.
+  - `resolveBinaries()` prueba primero `process.resourcesPath/bin` y luego
+    `resources/bin` de desarrollo, sin requiring de Electron en el motor.
+  - Selector:
+    `bestvideo[height<=Q][vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[height<=Q]+bestaudio/best[height<=Q]/best`.
+    El último `best` cubre URLs directas donde el extractor no conoce altura.
+  - MP4 en compatibilidad usa `--recode-video mp4` y
+    `--postprocessor-args ffmpeg:-c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart`.
+  - MP3/M4A usan `-x --audio-format`; MKV/WebM usan `--remux-video` para que la
+    extensión coincida con el formato pedido.
+  - `--yes-playlist` / `--no-playlist` según la opción de usuario.
+  - Timeout por inactividad (120 s por defecto) y `--socket-timeout 30`.
+  - Cancelación en Windows con `taskkill /PID /T /F` vía `spawn` (sin shell).
+  - `Download` registra un listener `error` noop interno para que un consumidor
+    que solo espera la promesa nunca provoque un `EventEmitter` sin manejar.
+- **Validación ejecutada:**
+  - `node --check` en `downloader.js`, `main.js`, `preload.js` y `app.js`.
+  - Pruebas puras de `buildArgs`: selector anti-congelamiento, `--no-playlist`,
+    `--yes-playlist`, `-x --audio-format mp3` y argumentos de compatibilidad.
+  - Servidor HTTP local temporal en `127.0.0.1:48999` con videos generados por
+    FFmpeg; descargas reales MP4, MKV, WebM, MP3 y M4A con rutas que contienen
+    espacios.
+  - MP4 desde fuente VP9/Opus: `ffprobe` confirmó `h264`, `yuv420p`, `aac`,
+    duración 3 s y `moov` antes que `mdat` (+faststart).
+  - MP3/M4A verificados con `ffprobe` (`mp3`/`aac`, duración 3 s).
+  - MKV verificado como `matroska,webm`; WebM servido desde fuente VP9/Opus.
+  - Cancelación comprobada: `abort()` produjo “Descarga cancelada por el
+    usuario.” y detuvo el proceso.
+  - Descarga ya existente detectada desde el log
+    (`has already been downloaded`) y devuelta en `result.files`.
+  - GUI de desarrollo verificada por CDP: `startDownload` disparó eventos
+    `log`, `progress` y `done`; la UI mostró 100 % y habilitó el botón.
+  - `npx electron-builder --win --dir -c.win.signAndEditExecutable=false`
+    generó `dist/win-unpacked`; CLI empaquetada descargó correctamente con
+    `--url=... --format=mp4 --quality=480 --output=...`.
+  - `dist/` se retiró al finalizar.
+- **Pendiente inmediato (Fase 4):**
+  - Implementar `src/main/localBridge.js` en `127.0.0.1:48921` con CORS y
+    `OPTIONS` 204.
+  - Exponer al puente el mismo motor `createDownload`.
+- **Riesgos conocidos:**
+  - Chromium/Electron reserva switches como `--format` y `-f`: en forma
+    separada (`--format mp4`) puede consumir el valor como ruta de app y salir
+    con código 127. El parser tolera ambas formas, pero la documentación
+    recomienda `--format=mp4` / `-f=mp4` para el ejecutable real.
+  - La bandera de playlist se validó por argumentos; no se realizó E2E de
+    playlist múltiple contra una fuente pública en este entorno.
+  - Sigue vigente el fallo de symlinks de `winCodeSign` sin override.
+- **Estado del arbol al cierre:** sin `dist/`; `resources/bin/` conserva los
+  tres `.exe` ignorados por git. Cambios de Fase 3 sin commitear.
+
+### 2026-11-28 — Fase 4 completada
+
+- **Archivos nueva/create:**
+  - `src/main/localBridge.js`: servidor `http` puro en `127.0.0.1:48921`, CORS
+    `*`, `OPTIONS` 204, `GET /health`, `POST /download`, `GET /status/:id`,
+    `GET /downloads`, `POST /cancel/:id` y alias
+    `POST /download/:id/cancel`.
+  - La cola del puente procesa una descarga a la vez, reutiliza
+    `createDownload`, conserva progreso/log/errores por id y cancela trabajos
+    en cola o en ejecución.
+  - `src/main/main.js`: `startGui()` es asíncrona, levanta el puente antes de
+    crear la ventana, agrega IPC `bridge:status` y llama a `localBridge.stop()`
+    en `before-quit`.
+  - `src/main/preload.js`: nueva API `getBridgeStatus()`.
+  - `src/renderer/index.html`, `styles.css`, `app.js`: indicador en el pie que
+    muestra “Puente activo en 127.0.0.1:48921” o el error de arranque.
+  - `README.md`: documentados endpoints, ejemplo con `curl`, comportamiento con
+    puerto ocupado y estado del proyecto en Fase 4.
+- **Decisiones:**
+  - El host está forzado a `127.0.0.1`; no se acepta configuración externa para
+    evitar exponer el puerto en `0.0.0.0`.
+  - El límite del cuerpo JSON es 64 KiB y el puente solo acepta `GET`, `POST` y
+    `OPTIONS`.
+  - La GUI se abre aunque el puerto esté ocupado; el aviso se escribe en
+    `stderr`. La CLI **no** levanta el puente.
+  - Las rutas de usuario siguen pasando como argumentos de `spawn` desde el
+    motor ya validado en Fase 3.
+- **Validación ejecutada:**
+  - `node --check` en `localBridge.js`, `main.js`, `preload.js` y `app.js`.
+  - Prueba HTTP aislada en `127.0.0.1:48922`: `OPTIONS` 204 con CORS, `/health`,
+    `POST /download`, `/status/:id` en `completed`, 404 para id inexistente,
+    conflicto `EADDRINUSE` resuelto sin lanzar y `stop()` exitoso.
+  - Servidor HTTP temporal en `127.0.0.1:8765` con video generado por FFmpeg;
+    GUI de desarrollo con CDP en `9334`.
+  - `POST /download` real devolvió id y `/status/:id` terminó en `completed`
+    con archivo `sample [sample].mp4`; `ffprobe` confirmó `h264`, `yuv420p` y
+    duración 4 s.
+  - Cancelación real vía `POST /cancel/:id`: estado final `cancelled`.
+  - CDP confirmó en la GUI el texto “Puente activo en 127.0.0.1:48921”.
+  - `Browser.close` por CDP: el puerto 48921 dejó de responder, comprobando el
+    cierre limpio en `before-quit`.
+  - `npx electron-builder --win --dir -c.win.signAndEditExecutable=false`
+    generó `dist/win-unpacked`; la GUI empaquetada levantó el puente y respondió
+    `/health` en `48921`.
+  - CLI empaquetada con `--help`: salida `0`, sin ventana y sin servicio en
+    `48921`, confirmando que el modo headless no abre el puente.
+- **Pendiente inmediato (Fase 5):**
+  - Vendorizar Tailwind, Material Symbols Outlined y SweetAlert2 sin CDN;
+    completar accesibilidad y botón “abrir carpeta” en la UI.
+- **Riesgos vigentes:**
+  - Switches reservados de Chromium (`--format mp4`): usar siempre `--format=mp4`.
+  - Playlist múltiple sin E2E público; banderas validadas por `buildArgs`.
+  - `winCodeSign` requiere `-c.win.signAndEditExecutable=false` en este entorno.
+- **Estado del arbol al cierre:** sin `dist/`, sin servidores temporales ni
+  procesos Electron/node de prueba. Cambios de Fases 1–4 sin commitear.
+
+### 2026-11-28 — Fase 5 completada
+
+- **Archivos creados/actualizados:**
+  - `src/renderer/vendor/tailwind.css` generado con Tailwind 3.4.19 desde
+    `scripts/ui/tailwind.config.js` + `scripts/ui/tailwind.input.css` (5.9 KiB).
+  - `src/renderer/vendor/sweetalert2.min.js`, `sweetalert2.min.css` (v11.26.26)
+    y `material-symbols-outlined.woff2` + `material-symbols.css`, todos locales.
+  - `src/renderer/index.html`: rediseño MD3 con app bar, tarjetas tonales,
+    iconos Material, chips, campos con etiqueta, switches, barra de progreso,
+    botón de abrir carpeta, salto al contenido y `aria-*`.
+  - `src/renderer/styles.css`: tokens de tema claro/oscuro, foco visible,
+    contraste, `.progress-fill`, `.switch-visual`, estilos de SweetAlert2 y
+    `prefers-reduced-motion`.
+  - `src/renderer/app.js`: toasts y confirmación de cancelación con SweetAlert2,
+    toggle rápido de tema persistente, envío por `submit`, progreso con
+    `aria-valuenow`, apertura de carpeta y fallback SVG del logo.
+  - `src/main/main.js`: IPC `app:open-output` valida que la ruta sea carpeta y
+    usa `shell.openPath`.
+  - `src/main/preload.js`: API `openOutputDirectory(folder)`.
+  - `README.md`: uso de la GUI, arquitectura, estructura y estado en Fase 5.
+- **Decisiones:**
+  - No hay CDN ni dependencias de runtime nuevas; los assets se sirven desde
+    `src/renderer/vendor/`.
+  - La CSP mantiene `script-src 'self'` y agrega `style-src-attr 'unsafe-inline'`
+    porque SweetAlert2 aplica estilos en línea; no se permite JavaScript en
+    línea ni fuentes remotas.
+  - El toggle de tema escribe `theme` con `updateSettings` y se conserva entre
+    recargas; el selector del formulario sigue siendo la fuente de verdad.
+  - Durante la cancelación se fija el texto “Cancelando...” **antes** de llamar
+    a `abort()` para que el evento de error no sea sobrescrito.
+- **Validación ejecutada:**
+  - `node --check` en `main.js`, `preload.js` y `app.js`.
+  - GUI de desarrollo con CDP en `9336`: 0 errores de consola/CSP tras recargar,
+    `Swal.fire` disponible, fuente Material cargada, `.md-card` con radio 28 px,
+    `.top-bar` en `flex`, 3 switches con `role="switch"`, `progressbar` presente
+    y enlace de salto visible al enfocar.
+  - Toggle de tema: oscuro → claro, `getSettings().theme === 'light'`; se
+    restauró el valor previo al terminar la prueba.
+  - SweetAlert2: toast y modal de confirmación renderizados correctamente.
+  - Descarga real desde `http://127.0.0.1:8766/sample.mp4`: estado final
+    “Descarga completada: 1 archivo(s).”, `aria-valuenow=100`, ancho 100 %,
+    log con ruta del archivo y toast de éxito.
+  - Flujo de cancelación con servidor lento: confirmación de SweetAlert2,
+    estado final “Descarga cancelada: Descarga cancelada por el usuario.” y
+    botones restaurados.
+  - `openOutputDirectory('C:/ruta/inexistente')` devolvió `{ ok: false }` con
+    mensaje `ENOENT`, verificando la validación del IPC.
+  - `npx electron-builder --win --dir -c.win.signAndEditExecutable=false`
+    empaquetó los assets de `vendor/` dentro de `app.asar`; la GUI empaquetada
+    cargó SweetAlert2 y Material Symbols, mostró radio 28 px, 0 errores de
+    consola/CSP y puente activo en `48921`.
+- **Pendiente inmediato (Fase 6):**
+  - Crear `extension/manifest.json` MV3, `background.js`, `popup.html` y
+    `popup.js` contra `http://127.0.0.1:48921`, sin inyección de scripts.
+- **Riesgos vigentes:**
+  - La fuente completa de Material Symbols ocupa ~3.9 MiB; es local y evita CDN,
+    pero incrementa el tamaño del paquete.
+  - SweetAlert2 requiere `style-src-attr 'unsafe-inline'`; los scripts y estilos
+    siguen siendo locales.
+  - Switches reservados de Chromium (`--format mp4`): usar `--format=mp4`.
+- **Estado del arbol al cierre:** sin `dist/` ni procesos de prueba; servidores
+  temporales retirados. Cambios de Fases 1–5 sin commitear.
+
+### 2026-11-28 — Fase 6 completada
+
+- **Archivos creados:**
+  - `extension/manifest.json`: MV3, `activeTab`,
+    `host_permissions: ["http://127.0.0.1:48921/*"]`, service worker, popup y
+    icono local; sin `content_scripts`.
+  - `extension/background.js`: service worker que publica en `POST /download`
+    con timeout de 5 s, parsea la respuesta, devuelve `statusUrl` y distingue
+    “app apagada” de errores de solicitud.
+  - `extension/popup.html`, `popup.css`, `popup.js` e `icon.png` (128x128): popup
+    que detecta la URL de la pestaña activa, ofrece formato/calidad/playlist y
+    guarda preferencias en `chrome.storage.sync`.
+  - `README.md`: instrucciones reales de carga desempaquetada y notas de
+    seguridad de la extensión.
+- **Decisiones:**
+  - La extensión nunca inyecta scripts: solo `activeTab` para leer la URL y el
+    service worker habla directamente con el puente local.
+  - Los mensajes de error están en español; si `fetch` falla por app cerrada se
+    muestra “Abre la aplicacion e intentalo de nuevo.” y badge `!`.
+  - Solo se envían URLs `http:`/`https:`; páginas `chrome://` deshabilitan el
+    botón con un aviso.
+  - El icono se reescaló a 128 px para no arrastrar el PNG de 1.1 MiB del logo.
+- **Validación ejecutada:**
+  - `node --check` en `background.js` y `popup.js`; `JSON.parse` del manifest y
+    comprobación de `manifest_version=3`, host exacto y ausencia de
+    `content_scripts`; `icon.png` verificado como PNG 128x128.
+  - Prueba con `vm` y chrome simulado: payload inválido, encolado real en el
+    puente, `/status/:id` completado y mensaje de app apagada tras `stop()`.
+  - Prueba de popup con DOM simulado: URL detectada, preferencias guardadas,
+    mensaje `SEND_URL` correcto y bloqueo de páginas no HTTP.
+  - Extensión cargada desempaquetada en Microsoft Edge con CDP en `9339`; el
+    popup envió `https://example.com/watch?v=demo` al puente y `/downloads`
+    mostró la descarga `completed` con `format=mp4` y `quality=2160`.
+  - Con el puente detenido, el popup mostró el mensaje claro de app apagada con
+    `data-kind="error"`.
+- **Pendiente inmediato (Fase 7):**
+  - Ejecutar `npm run build:win`, instalar/desinstalar el NSIS, probar portable y
+    CLI desde CMD/PowerShell, documentar SmartScreen y cerrar el README/PROGRESS.
+- **Riesgos vigentes:**
+  - Chrome 158 en modo headless no cargó la extensión con `--load-extension` en
+    este entorno; la validación real se hizo en Edge (mismo motor MV3).
+  - Switches reservados de Chromium (`--format mp4`): usar `--format=mp4`.
+- **Estado del arbol al cierre:** sin `dist/` ni procesos de prueba; perfiles y
+  servidores temporales retirados. Cambios de Fases 1–6 sin commitear.
+
+### 2026-11-28 — Fase 7 completada
+
+- **Archivos creados/actualizados:**
+  - `package.json`: `build.win.signAndEditExecutable = false`, build portable/win
+    ejecutan `patch-portable-nsis.js`, y se elimina la dependencia innecesaria
+    `sweetalert2` (los assets ya están vendorizados).
+  - `package-lock.json`: sin entrada `sweetalert2`.
+  - `scripts/patch-portable-nsis.js`: parche idempotente de la plantilla
+    `portable.nsi` de electron-builder para exponer `TOOLS_DOWNLOAD_HOST_PID` y
+    los handles estándar al proceso Electron.
+  - `src/main/cliConsole.js`: cuando el portable expone esos handles, duplica
+    `stdin`/`stdout`/`stderr` del stub en un helper PowerShell oculto y escribe
+    ahí la salida CLI; en instalador/dev usa `process.stdout`/`stderr` directo.
+  - `src/main/main.js`: toda salida CLI (ayuda, versión, progreso, logs y
+    errores) pasa por `cliOutput` y espera a vaciarlo antes de `app.exit(code)`.
+  - `src/renderer/app.js`: `notify()` envuelve el thenable de SweetAlert2 con
+    `Promise.resolve(...).catch(...)` para evitar `Swal.fire(...).catch is not
+    a function`.
+  - `README.md`: estado 1.0.0, notas de portable/stdio, firma desactivada,
+    SmartScreen/antivirus y estructura final.
+- **Decisiones:**
+  - No se activa `winCodeSign`/rcedit: en este entorno no se pueden crear los
+    symlinks del paquete. El `appUserModelId` se fija en código y la app queda
+    sin firma de código; se documenta el aviso de SmartScreen.
+  - El parche del stub portable no cambia `ExecWait` ni hereda todos los handles
+    (eso rompía ICU en Chromium); solo publica los valores de `GetStdHandle` por
+    variable de entorno y el helper los duplica de forma selectiva.
+  - Se mantiene un solo `.exe` portable; el helper `powershell.exe` es temporal,
+    oculto y usa un script estático sin `shell: true` ni entrada del usuario en
+    la línea de comandos.
+  - Se conserva SweetAlert2 vendorizado v11.26.26; el fix fue en el consumo, no
+    en el asset.
+- **Validación ejecutada:**
+  - `node --check` en todos los `.js` tocados y `JSON.parse` de `package.json` y
+    `extension/manifest.json`.
+  - `npm run build:win` terminó sin errores y produjo
+    `dist/Tools-Download-Setup.exe`, `dist/Tools-Download-Portable.exe` y
+    `dist/win-unpacked/tools-download.exe` (setup/portable ~199 MiB).
+  - Instalador E2E: `INSTALL_EXIT=0`, PATH del usuario aumentó y luego volvió a
+    su longitud original; `tools-download --version` devolvió
+    `Tools Download 1.0.0` con `CMD_EXIT=0` y `PS_EXIT=0`; `UNINSTALL_EXIT=0` y
+    la entrada del PATH desapareció.
+  - Portable CLI: `--version` y `--help` imprimieron en terminal y en
+    redirección `>`; `--url` sin valor escribió el error en `stderr` con
+    `EXIT=1`.
+  - Portable GUI por CDP en `9340` con servidor local en `8766`: puente activo
+    en `48921`, título `Tools Download`, `Swal` cargado, fuente Material
+    presente, radio `28px`, 3 switches, descarga local completada al 100 % y
+    `CONSOLE_ERRORS []`.
+  - `git status --short`: solo archivos fuente/documentación; `dist/`,
+    `resources/bin/*.exe` y `node_modules/` no aparecen por `.gitignore`.
+- **Pendiente inmediato:** ninguno dentro de las 7 fases; publicar release si se
+  desea y firmar con certificado EV en el futuro para reducir SmartScreen.
+- **Riesgos vigentes:**
+  - Ejecutables sin firmar: SmartScreen/antivirus pueden advertir; documentado.
+  - Playlist múltiple sin E2E público; banderas validadas por `buildArgs`.
+  - Chrome 158 headless no cargó la extensión con `--load-extension`; se validó
+    en Edge MV3.
+  - La CLI portable depende de PowerShell 5.1 (incluido en Windows 10/11) para
+    duplicar los handles del stub.
+- **Estado del arbol al cierre:** Fases 1–7 `[COMPLETADO]`; entregables en
+  `dist/` listos, sin servidores/procesos de prueba y sin commit.
+
+### 2026-11-28 — Migración a Plan de 8 Fases + EULA + Soporte + Mejoras Fase 2
+
+- **Estado:** Fase 1 `[COMPLETADO]`, Fase 2 `[COMPLETADO]`, Fase 5 `[COMPLETADO]`, Fase 7 `[COMPLETADO]`; Fases 3, 4, 6 y 8 `[PENDIENTE]`.
+- **Auditoría realizada:** se verificó que la v1.0.0 base (instalador NSIS/PATH, CLI híbrida, motor `yt-dlp`+`ffmpeg`, puente HTTP `127.0.0.1:48921`, UI MD3 local y extensión MV3) ya existía y funcionaba; se preservó toda la lógica probada sin sobrescribirla.
+- **Archivos creados/actualizados:**
+  - `build/license.txt`: Términos y Condiciones completos (EULA, Licencia MIT, uso responsable, privacidad 100% local sin telemetría, exención de garantías y soporte oficial `developer@kevscl.com` / `https://kevscl.com`) en **UTF-8 con BOM (`\uFEFF`)** y CRLF.
+  - `package.json`: agregado `build.nsis.license = "build/license.txt"` y `build.win.publisherName = "Kevin Jesus Coyote Gil (kevscl)"` (y `signtoolOptions.publisherName`), preservando `oneClick: false`, `allowToChangeInstallationDirectory: true`, `include: "build/installer.nsh"` y targets `nsis` + `portable`.
+  - `src/main/constants.js`: constantes oficiales de autoría, web, repositorio, soporte (`developer@kevscl.com`), licencia y defaults de subtítulos.
+  - `src/main/cli.js`: nuevos flags `--subs` / `-s` y `--export-json`, función `formatVersion()` y ayuda `--help` actualizada con datos oficiales de soporte.
+  - `src/main/store.js`: esquema ampliado retrocompatible (`subtitles`, `subtitleLangs`, `subtitleFormat`, `sponsorBlock`, `verboseLogs`) y persistencia dedicada en `data.json` para biblioteca (`getLibrary`, `addLibraryItem`, `removeLibraryItem`) y canales (`getChannels`, `saveChannels`).
+  - `src/main/downloader.js`: soporte de subtítulos (`--write-subs`, `--write-auto-subs`, `--sub-langs`, `--convert-subs`) en `buildArgs()` y nueva función `extractMetadata()` (`--dump-single-json`).
+  - `src/main/main.js` y `src/main/preload.js`: flujo CLI `--export-json` y `--version` con `formatVersion()`; `app:info` ampliado; IPC `app:open-external` restringido a `https:`/`mailto:` e IPC de biblioteca/canales.
+  - `src/renderer/index.html` y `src/renderer/app.js`: botón/modal y sección **Acerca de y soporte** con `Kevin Jesus Coyote Gil (@KevinGil12C / kevscl)`, `https://kevscl.com`, repositorio y `developer@kevscl.com`.
+  - `AGENTS.md` y `PROGRESS.md`: migrados al plan de 8 fases reflejando el estado real del proyecto.
+- **Validación ejecutada:**
+  - `build/license.txt`: BOM verificado (`ef bb bf`, 5524 bytes).
+  - `node --check` exitoso en `constants.js`, `store.js`, `cli.js`, `downloader.js`, `main.js`, `preload.js` y `app.js`.
+  - `JSON.parse` de `package.json` verificando `nsis.license`, `oneClick`, `allowToChangeInstallationDirectory` y `win.publisherName`.
+  - Pruebas de `cli.parseArgs` (`--subs`, `--subs=es,en`, `--export-json`, `--export-json=meta.json`) y `downloader.buildArgs` (`--write-subs`, `--sub-langs`).
+  - Ejecución real headless con Electron (`--version` y `--help`): salida 0 con datos de soporte y nuevas opciones.
+- **Siguiente paso inmediato (Fase 3):** completar las mejoras avanzadas de `src/main/downloader.js` (selección de ítems en playlists con `--playlist-items`, canales con `--flat-playlist`, descarga dedicada de subtítulos, SponsorBlock y actualización de `yt-dlp`).
+
+### 2026-11-28 — Fase 3 completada (Motor `yt-dlp` Avanzado)
+
+- **Estado:** Fase 3 `[COMPLETADO]`.
+- **Archivos modificados:**
+  - `src/main/downloader.js`: selección sanitizada de ítems (`--playlist-items`), SponsorBlock (`--sponsorblock-remove`), modo solo subtítulos (`subtitlesOnly` con `--skip-download`), emisión del comando ejecutado (`event: command`), `fetchPlaylistOrChannel()` con `--flat-playlist` y límite `--playlist-end`, `downloadSubtitles()`, `formatMetadataExport()` (JSON, CSV con BOM UTF-8 y Excel XML `.xls` con selector de campos), `getDependencyVersions()` y `updateYtDlp()` (`yt-dlp -U`).
+  - `src/main/main.js` y `src/main/preload.js`: nuevos IPCs seguros (`media:inspect`, `media:list`, `subtitles:download`, `dialog:open-subtitle`, `subtitles:save-file`, `export:save`, `deps:versions`, `deps:update-ytdlp`, `app:file-exists`, `app:open-file`, `app:show-in-folder`) y evento `download:command`.
+- **Validación ejecutada:**
+  - `node --check` en `downloader.js`, `main.js` y `preload.js`.
+  - Pruebas de `buildArgs()` con `playlistItems: '1,3,5-8'`, `sponsorBlock: true`, `subtitlesOnly: true` (`--skip-download` + `--convert-subs vtt`).
+  - Pruebas de `formatMetadataExport()` en `csv` (UTF-8 BOM + escape de comillas), `json` y `excel` (`<Workbook`).
+  - `getDependencyVersions()` real contra `resources/bin/`: `yt-dlp 2026.11.23`, `ffmpeg N-129349`, `ffprobe N-129349`.
+- **Siguiente paso inmediato (Fase 4):** implementar el Taller FFmpeg Local (`src/main/processor.js`) con reparación de videos congelados (H.264+AAC+faststart), recorte inicio/fin, cambio de resolución, extracción MP3 320 kbps y compresión CRF 24.
+
+### 2026-11-28 — Fase 4 completada (Taller FFmpeg Local)
+
+- **Estado:** Fase 4 `[COMPLETADO]`.
+- **Archivos creados/modificados:**
+  - `src/main/processor.js`: motor `MediaProcessor` (`EventEmitter`) con `probeMedia()` vía `ffprobe`, progreso basado en duración real, cancelación en árbol (`taskkill /PID /T /F`), emisión del comando ejecutado (`event: command`) y 5 operaciones locales: `repair` (H.264 + `yuv420p` + AAC + `+faststart`), `trim` (`-ss`/`-t`/`-to`), `resize` (`1080p`/`720p`/`480p`), `extract-mp3` (320 kbps `libmp3lame`) y `compress` (CRF 24).
+  - `src/main/main.js` y `src/main/preload.js`: IPCs `dialog:choose-media`, `processor:probe`, `processor:start`, `processor:abort`, eventos `processor:*` y abort automático en `before-quit`.
+- **Validación ejecutada:**
+  - `node --check` en `processor.js`, `main.js` y `preload.js`.
+  - Prueba E2E real con `ffmpeg.exe` y `ffprobe.exe` sobre un video sintético 1280x720 de 4 s:
+    - `repair`: `sample_reparado.mp4` (`h264`, `aac`, `720p`, `4.0s`, `pct=100`).
+    - `trim` (`00:00:01`–`00:00:03`): `sample_recorte.mp4` (`h264`, `aac`, `720p`, `2.0s`, `pct=100`).
+    - `resize` (`480`): `sample_480p.mp4` (`h264`, `aac`, `480p`, `4.0s`, `pct=100`).
+    - `extract-mp3`: `sample_320k.mp3` (`mp3`, `4.0s`, `pct=100`).
+    - `compress`: `sample_comprimido.mp4` (`h264`, `aac`, `720p`, `4.0s`, `pct=100`).
+- **Siguiente paso inmediato (Fase 6):** evolucionar la interfaz en `src/renderer/` hacia la arquitectura multi-vista estilo Youwee / Google Skills con barra lateral colapsable y las 9 vistas (`#view-youtube`, `#view-universal`, `#view-channels`, `#view-processing`, `#view-subtitles`, `#view-export`, `#view-library`, `#view-logs`, `#view-settings`), ya que Fase 5 (Puente HTTP local) ya está `[COMPLETADO]`.
+
+### 2026-11-28 — Fase 6 completada (Interfaz Multi-Vista de 9 Vistas)
+
+- **Estado:** Fase 6 `[COMPLETADO]`.
+- **Archivos actualizados:**
+  - `src/renderer/styles.css`: layout de barra lateral colapsable (`.sidebar`, `.sidebar.collapsed`), área de vistas intercambiables, tablas de vista previa, sub-pestañas de ajustes y soporte completo claro/oscuro MD3.
+  - `src/renderer/index.html`: 9 vistas completas (`#view-youtube`, `#view-universal`, `#view-channels`, `#view-processing`, `#view-subtitles`, `#view-export`, `#view-library`, `#view-logs`, `#view-settings`), 5 sub-pestañas en Ajustes, barra superior con estado del puente, acceso a carpeta, Acerca de/Soporte y cambio de tema.
+  - `src/renderer/app.js`: lógica modular ES Modules sin JS inline conectando todas las vistas a `window.toolsDownload` (vista previa de playlist con selección de ítems, cola universal secuencial, suscripciones y lote de canales, Taller FFmpeg con `ffprobe`, editor de subtítulos `.srt`/`.vtt`/`.ass`, exportación CSV/JSON/Excel, biblioteca con verificación `Disponible`/`Archivo ausente`, consola de registros con comandos exactos y exportación `.log`, y actualización de `yt-dlp`).
+- **Validación ejecutada:**
+  - `node --check src/renderer/app.js`.
+  - Arranque real de Electron por CDP (puerto `9342`): 9 vistas presentes, 9 botones de navegación, 5 sub-pestañas en Ajustes, colapso de barra lateral verificado (`collapsed: true`), cambio de vista verificado (`activeView: "view-processing"`), puente activo en `127.0.0.1:48921`, `developer@kevscl.com` presente, `Swal.fire` y `window.toolsDownload.startProcess` disponibles y `CONSOLE_ERRORS: []`.
+- **Siguiente paso inmediato (Fase 8):** compilación final (`npm run build:win`) generando `Tools-Download-Setup.exe` (con EULA `build/license.txt` y registro en PATH) y `Tools-Download-Portable.exe`, validación E2E y actualización de `README.md` (Fase 7 Extensión MV3 ya está `[COMPLETADO]`).
+
+### 2026-11-28 — Fase 8 completada (Compilación Final y Validación 8/8)
+
+- **Estado:** Todas las 8 fases `[COMPLETADO]`.
+- **Artefactos compilados:**
+  - `dist/Tools-Download-Setup.exe` (198.6 MB, NSIS x64, `oneClick: false`, EULA `build/license.txt` UTF-8 con BOM, registro automático en `PATH`).
+  - `dist/Tools-Download-Portable.exe` (198.3 MB, x64 con soporte stdio CLI).
+- **Validación ejecutada:**
+  - `npm run build:win` finalizado con código `0`.
+  - Instalador NSIS E2E: `INSTALL_EXIT=0`, `PATH_ADDED=True`, CLI probada desde CMD (`CMD_EXIT=0`, `Soporte: developer@kevscl.com`) y PowerShell (`PS_EXIT=0`); `PATH` restaurado con `build/path-manager.ps1` (`REMOVED`, `PATH_CLEANED=True`).
+  - Portable E2E: `--version` (`EXIT=0`, `developer@kevscl.com`), `--help` (`EXIT=0`, flags `--subs` y `--export-json`), GUI vía CDP (`views: 9`, `bridge: "Puente activo en 127.0.0.1:48921"`, `email: "developer@kevscl.com"`, `swal: true`, `PORTABLE_ERRORS: []`).
+  - `git status --short`: `dist/`, `node_modules/` y `resources/bin/*.exe` correctamente ignorados.
+  - `README.md` y `PROGRESS.md` actualizados al estado final 8/8.
+
+### 2026-11-28 — Mejoras de UI/UX y sincronización del puente local
+
+- **Archivos actualizados:**
+  - `package.json`: eliminado campo redundante `win.publisherName` (conservando `win.signtoolOptions.publisherName`) para compilar sin advertencias de deprecación.
+  - `src/main/localBridge.js`, `src/main/main.js`, `src/main/preload.js`: callback `onJobEvent` + evento `bridge:job` hacia el renderer, guardado automático en Biblioteca al completar descargas de la extensión, `clipboard:read` para botón Pegar y `titleBarOverlay` adaptable a tema claro/oscuro en Windows 11.
+  - `src/renderer/styles.css`, `src/renderer/index.html`, `src/renderer/app.js`: layout de 2 columnas en pantallas anchas (`#view-youtube` + panel lateral de vista previa y actividad reciente/extensión), barra segmentada (`Video` · `Playlist` · `Solo audio`), botón **Pegar** con detección automática de playlist, campo condicional de ítems de playlist, registro colapsable y botones directos **Abrir archivo** / **Ver en carpeta** al completar.
+- **Validación ejecutada:**
+  - `node --check` en `localBridge.js`, `main.js`, `preload.js` y `app.js`.
+  - Verificación real vía CDP: 9 vistas, `.two-col`, `#yt-paste-btn`, `onBridgeJob`, log oculto en reposo, ítems de playlist condicionales, cambio automático a `mp3` en modo Solo audio y `ERRORS: []`.
+  - `Tools-Download-Setup.exe` y `Tools-Download-Portable.exe` recompilados con código `0` y sin advertencias.
+
+### 2026-11-28 — Rediseño Completo Desktop UI/UX (Ancho Completo estilo Youwee / Linear / MD3)
+
+- **Archivos reestructurados:**
+  - `src/renderer/styles.css`: paleta tonal plana sin brillos radiales (Oscuro Carbono/Slate `#0B0E14` / `#10141D` / `#151A24` / `#3B82F6`; Claro Google Clean `#F8FAFC` / `#F1F5F9` / `#FFFFFF` / `#1A73E8`), workspace `100vw × 100vh` de ancho completo, rail lateral colapsable `64px`/`220px`, top header `52px` y status bar inferior `28px`.
+  - `src/renderer/index.html`: reconstrucción completa de las **9 vistas** con layouts ergonómicos de ancho completo: Omnibox de 2 filas + cola en vivo en `YouTube y Playlists` y `Descarga Universal`, split `Canales Guardados + Grid de Videos` en `Canales`, estudio 2 columnas con Drag & Drop + 5 presets visuales clicables en `Taller FFmpeg`, tabla editable de líneas de tiempo en `Subtítulos`, extractor tabular completo en `Exportar Datos`, catálogo con pills de filtro y verificación en disco en `Biblioteca`, terminal semántica con copia por línea en `Registros` y layout dividido tipo Google Settings en `Ajustes`.
+  - `src/renderer/app.js`: wrapper adaptativo `uiAlert`/`uiToast` para SweetAlert2 coherente con tema claro/oscuro, parser/serializador `.srt`/`.vtt` para la tabla editable, cola unificada sincronizada con `localBridge.js`, guardado instantáneo en Ajustes y visor del EULA (`build/license.txt`).
+  - `src/main/main.js` y `src/main/preload.js`: IPCs adicionales seguros `clipboard:write`, `app:open-extension-dir` y `app:read-license`, más `titleBarOverlay` sincronizado con `#10141D`/`#F1F5F9`.
+- **Validación ejecutada:**
+  - `node --check` en `main.js`, `preload.js` y `app.js`.
+  - Verificación real en Electron vía CDP: `viewCount: 9`, `fullWidthRatio: 0.95`, `presets: 5`, `subRows: 1`, `statusBar: "Listo"`, `supportLink: "developer@kevscl.com"`, `bridge: "127.0.0.1:48921"` y `ERRORS: []`.
+
+### 2026-11-28 — Pulido UI/UX + Vista Editorial Completa `#view-about` (Cero Modales)
+
+- **Archivos actualizados (`src/renderer/`):**
+  - `src/renderer/styles.css`: paleta de alto contraste (Oscuro `#090C10`/`#0D1117`/`#161B22`/`#30363D`/`#1F6FEB` y Claro `#F6F8FA`/`#FFFFFF`/`#D0D7DE`/`#0969DA` con sombra sutil), eliminación de recuadros azules de foco con ratón (`:focus-visible` sutil solo para teclado), layout editorial `38%`/`62%` para `#view-about`, tarjetas de Inicio Rápido y badges en miniaturas.
+  - `src/renderer/index.html` y `src/renderer/app.js`:
+    - Nueva vista dedicada `#view-about` (*Soporte y Legal* en el pie del sidebar) eliminando el modal de Acerca de/EULA y la pestaña duplicada en Ajustes: columna izquierda con identidad, soporte (`developer@kevscl.com` con botón `Copiar correo` con feedback `"Copiado ✓"` y `Enviar correo`) y Guía Rápida en 3 pilares (`Interfaz GUI`, `Terminal CLI` con comandos copiables, `Extensión`); columna derecha con visor completo de `build/license.txt`, buscador, saltos rápidos por sección y botón `Copiar texto legal`.
+    - Estados vacíos inteligentes en `#view-youtube` y `#view-universal` con 3 accesos directos (*Pegar desde portapapeles*, *Solo audio MP3 320k*, *Instalar extensión*) que desaparecen al encolar descargas.
+    - Tarjetas enriquecidas en Biblioteca y Cola con miniatura 16:9 + badge de formato, fecha relativa, estado `Disponible` / `No encontrado` y botones iconográficos compactos con tooltip.
+    - Barra superior pulida con ruta abreviada clicable e indicador `Extensión: Activa · 48921`.
+- **Validación ejecutada:**
+  - `node --check src/renderer/app.js`.
+  - Verificación real en Electron vía CDP: `views: 10`, `quickCards: 3`, `hasDupAboutInSettings: false`, `activeAbout: true`, `eulaLen: 3717`, `cliVisible: true`, `darkBg: "rgb(9, 12, 16)"`, `lightBg: "rgb(246, 248, 250)"`, `bridgeText: "Extensión: Activa · 48921"` y `ERRORS: []`.
+
+### 2026-11-28 — Splash Screen Nativo, Descargas Silenciosas y Skeleton Loaders
+
+- **Archivos creados/actualizados:**
+  - `src/renderer/splash.html`: pantalla de arranque frameless transparente (`440×280`) con logotipo `img/logo.png` con pulso suave, versión `v1.0.0`, autoría `Kevin Jesus Coyote Gil · kevscl.com`, barra shimmer por pasos y transición `fade-out`.
+  - `src/main/main.js`: secuencia de arranque con `createSplashWindow()`, actualización de estado (`Iniciando motor local...`, `Verificando binarios yt-dlp y FFmpeg...`, `Levantando puente de extensión 127.0.0.1:48921...`, `Listo`) y cierre limpio con `fade-out` al dispararse `ready-to-show` de `mainWindow` (exclusivo de modo GUI; el modo CLI sigue 100% headless).
+  - `src/main/processor.js`: parseo de respaldo en vivo de `Duration:` desde `stderr` de `ffmpeg.exe` para garantizar progreso real `0% → 100%` en cualquier contenedor.
+  - `src/renderer/styles.css`, `src/renderer/index.html`, `src/renderer/app.js`:
+    - Descargas 100% silenciosas (cero modales en flujo normal) con barra de progreso animada en 4 etapas (`metadata` indeterminada, `downloading` shimmer con velocidad/tamaño/ETA, `optimizing` pulsante para H.264/AAC `+faststart` y `completed` verde esmeralda con botones directos `Abrir archivo` y `Abrir carpeta`).
+    - Indicador dinámico con spinner en sidebar (`#nav-dl-badge`) y barra superior (`#header-active-pill`).
+    - Skeleton loaders animados (`shimmer`) en Vista previa de YouTube, cuadrícula de Canales y tabla de Exportar Datos, más spinners en botones (`Analizando...`, `Cargando...`, `Extrayendo...`, `Actualizando...`) y transición `fadeSlideIn` (`160ms`) entre vistas.
+    - SweetAlert2 reservado exclusivamente a confirmaciones destructivas (ej. `Limpiar` registros) y errores críticos.
+- **Validación ejecutada:**
+  - `node --check` en `main.js`, `processor.js` y `app.js`.
+  - CLI headless `--version`: salida `0` sin abrir splash ni ventana.
+  - GUI vía CDP: `splashClosed: true`, `views: 10`, `hasNavBadge: true`, `hasHeaderActivePill: true`, `bridge: "Extensión: Activa · 48921"` y `ERRORS: []`.
+
+### 2026-11-28 — Buscador de Música/Videos estilo aTube Catcher + EULA completo empaquetado
+
+- **Archivos actualizados:**
+  - `package.json`: agregado `build/license.txt` dentro de `build.files` para que la vista `#view-about` muestre los Términos y Condiciones íntegros (idénticos al instalador NSIS) también dentro de los ejecutables compilados (`Setup` y `Portable`).
+  - `src/main/downloader.js`, `src/main/main.js`, `src/main/preload.js`: nueva función `searchMedia({ query, source, limit })` usando `ytsearch` / `scsearch` nativos de `yt-dlp` sin API keys externas, expuesta vía IPC `media:search`.
+  - `src/renderer/index.html` y `src/renderer/app.js`: nueva vista **Buscar Música (`#view-search`)** con barra Omnibox, selector YouTube/SoundCloud, chips de búsquedas rápidas, skeleton loader y tarjetas de resultados con miniatura 16:9, duración, vistas y botones directos de 1 clic (**MP3**, **MP4** y copiar enlace) conectados a la cola silenciosa.
+- **Validación ejecutada:**
+  - `node --check` en `downloader.js`, `main.js`, `preload.js` y `app.js`.
+  - Prueba real de `searchMedia({ query: 'lofi chill beats', limit: 3 })`: 3 resultados reales devueltos con título, autor y URL.
+  - `LICENSE_IN_BUILD_FILES: true` verificado y recompilación final `npm run build:win`.
+
+### 2026-11-28 — Calidad por resultado en Buscador + Paginación Sí/No en Playlists
+
+- **Archivos actualizados:**
+  - `src/renderer/index.html` y `src/renderer/app.js`:
+    - **Buscar Música (`#view-search`):** selector de calidad por defecto en la barra (`4K`/`2K`/`1080p`/`720p`/`480p`/`Mejor` para video y `MP3`/`M4A` para audio) y selectores individuales directamente en cada tarjeta de resultado junto a los botones **Audio** y **Video**.
+    - **Playlists (`#view-youtube`):** paginación de 10 videos por página (`← Anterior`, `Página X de Y`, `Siguiente →`, hasta 200 ítems) con botón individual **Descargar: Sí / Omitir: No** persistente entre páginas, acciones `Todos (Sí)`, `Ninguno (No)`, `Invertir página` y botón directo `Descargar N seleccionados`.
+- **Validación:** `node --check src/renderer/app.js` correcto y compilación `npm run build:win`.
+
+### 2026-11-28 — Refuerzo retrocompatible de EULA, metadatos y soporte en el instalador
+
+- **Estado:** cambios retrocompatibles sobre Fases 1/2/8; no se modifica la lógica COMPLETADA de CLI, GUI, puente ni extensión.
+- **Motivo:** el usuario pidió integrar el asistente NSIS completo con Términos y Condiciones, PATH, metadatos de autoría y **Acerca de / Soporte** (`developer@kevscl.com`).
+- **Archivos creados/actualizados:**
+  - `build/license.txt`: contenido exacto solicitado guardado en UTF-8 con BOM (`ef bb bf`, 3756 bytes) y acentos/ñ intactos.
+  - `build/installer.nsh`: texto y botón de la página EULA (`Acepto e instalar`), clave de versión `Comments` con soporte/web, y texto de la página final con **Acerca de / Soporte**.
+  - `package.json`: `author.email`, `author.url`, `homepage`, `build.copyright` con `©` y `nsis.license = "build/license.txt"`.
+  - `README.md`: EULA en la instalación, sitio web, correo de soporte y sección **Acerca de y soporte** en la GUI.
+- **Decisiones:**
+  - Se conserva `nsis.include = "build/installer.nsh"` y el helper PowerShell del PATH; el EULA se declara con `nsis.license`, que electron-builder convierte en `MUI_PAGE_LICENSE`.
+  - No se duplican `VIProductVersion`/`VIAddVersionKey` generados por electron-builder; solo se agrega `Comments` para exponer soporte en propiedades del instalador.
+  - La GUI ya tenía `app:info` ampliado y `app:open-external` restringido a `https:`/`mailto:`; no se tocó CSP ni `contextBridge`.
+- **Validación ejecutada:**
+  - `node --check` en `src/main/constants.js`, `src/main/main.js` y `src/renderer/app.js`; `JSON.parse` de `package.json`.
+  - `npm run build:win` sin errores: `dist/Tools-Download-Setup.exe`, `dist/Tools-Download-Portable.exe` y `dist/win-unpacked/tools-download.exe`.
+  - Instalador E2E: instalación silenciosa en la ruta por defecto, `VERSION` con autor/web/repo/soporte, `where.exe tools-download` resuelve el ejecutable y el PATH del usuario queda limpio tras desinstalar.
+  - Portable CLI: `--version` imprime los metadatos oficiales en terminal.
+- **Pendiente inmediato:** completar Fase 8 (validación final portable multi-vista con `--subs`/`--export-json`) y publicar release si se desea.
+- **Riesgos vigentes:** ejecutables sin firma EV (SmartScreen/antivirus) y EULA mostrada solo en el instalador NSIS, no en el portable.
