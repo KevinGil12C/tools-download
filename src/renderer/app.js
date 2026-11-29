@@ -2501,7 +2501,7 @@ async function init() {
     pumpQueue();
   });
   api.onDownloadError((payload) => {
-    const msg = (payload && payload.message) || 'Error desconocido';
+    const msg = (payload && (payload.message || payload.error)) || 'Error desconocido';
     const job = jobFromDownloadEvent(payload);
     const jobId = (payload && payload.jobId) || (job && job.id);
     if (job) {

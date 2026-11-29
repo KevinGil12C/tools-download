@@ -31,3 +31,6 @@ desktop.ini
 .env
 .env.*
 !.env.example
+
+# Notas locales de publicacion
+cambios.md

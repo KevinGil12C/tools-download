@@ -787,12 +787,14 @@ function registerIpc(downloadsDir) {
       notifyUser('Descarga completada', name);
     });
     download.on('error', (error) => {
+      const message =
+        (error && error.message) || String(error || 'Error desconocido del descargador.');
       sendToRenderer(event.sender, 'download:error', {
-        message: error.message,
+        message,
         jobId
       });
-      if (!/cancel/i.test(error.message)) {
-        notifyUser('Descarga fallida', error.message);
+      if (!/cancel/i.test(message)) {
+        notifyUser('Descarga fallida', message);
       }
     });
 

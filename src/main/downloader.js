@@ -638,8 +638,12 @@ class Download extends EventEmitter {
     if (this.startedAt > 0) {
       cleanupPartialFiles(this.options.outputDir, this.startedAt);
     }
-    this.emit('error', error);
-    this.rejectPromise(error);
+    const failure =
+      error instanceof Error
+        ? error
+        : new Error(String(error || 'Error desconocido del descargador.'));
+    this.emit('error', failure);
+    this.rejectPromise(failure);
   }
 
   succeed(files) {

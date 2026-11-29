@@ -1036,5 +1036,26 @@ fases 3, 4 y 6, incluyendo el EULA (`build/license.txt`) en el instalador NSIS.
   - GUI portable inspeccionada por CDP en `9352` con perfil temporal: `version: "v1.1.2"`, `aboutVersion: "v1.1.2"`, `views: 11`, `controls: []`, `chooseCookiesFile: true`, `errors: []`.
   - SHA256 Setup: `568DBC061F780CD8ECE66128678F5B676105A9739EDCF9517807172CFFBAA4F5`.
   - SHA256 Portable: `0D6F010BB0EC0D900F0A0B5D318DBE5035A856173CC69794F19311BBADD7C4C8`.
-- **Siguiente paso inmediato:** el usuario publicará el release `v1.1.2` con los artefactos de `dist/`; no se realizó commit ni push desde esta sesión.
+- **Estado posterior:** estos artefactos de `v1.1.2` quedaron reemplazados por `v1.1.3`; ver entrada siguiente.
 - **Riesgos vigentes:** ejecutables sin firma EV (SmartScreen/antivirus); servidores muy lentos pueden seguir agotando el socket de 60 s, pero ya no se corta una conversión local legítima.
+
+### 2026-11-28 — v1.1.3: error legible en fallos de X/Twitter e Instagram
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; fix retrocompatible en el reporte de errores de descarga.
+- **Motivo:** con `v1.1.2` el usuario volvió a ver `ERROR: [twitter] ... No video could be found in this tweet` seguido de `Error desconocido`, en lugar de la guía en español ya implementada.
+- **Causa identificada:** `formatFailureMessage()` devuelve un `string`, pero `Download.fail()` lo emitía tal cual; `main.js` leía `error.message`, que era `undefined` para strings, y el renderer aplicaba el fallback `Error desconocido`.
+- **Archivos actualizados:**
+  - `src/main/downloader.js`: `fail()` normaliza cualquier fallo a `Error`, preservando el mensaje amigable de `friendlyErrorMessage()`.
+  - `src/main/main.js`: normaliza defensivamente `error.message` antes de enviar `download:error` y mostrar notificación.
+  - `src/renderer/app.js`: fallback adicional acepta `payload.error` si existiera.
+  - `package.json`, `package-lock.json`, `version.json`, `extension/manifest.json`, `README.md`, `src/renderer/index.html` y `src/renderer/splash.html`: versión elevada a `1.1.3`; `README.md` incluye la guía para exportar cookies y convertir JSON a Netscape `cookies.txt` con PowerShell.
+- **Validación ejecutada:**
+  - `node --check` correcto en `downloader.js`, `main.js` y `app.js`; `JSON.parse` correcto en los cuatro JSON tocados.
+  - Simulación con `No video could be found in this tweet`: evento `error` con `instanceof Error === true` y mensaje completo que empieza `X/Twitter no expone este video sin una sesión autorizada...`.
+  - `npm run build:win` finalizado con código `0`.
+  - Portable CLI `--version` imprimió `Tools Download 1.1.3`.
+  - GUI portable inspeccionada por CDP en `9352` con perfil temporal: `version: "v1.1.3"`, `aboutVersion: "v1.1.3"`, `views: 11`, `controls: []`, `chooseCookiesFile: true`, `errors: []`.
+  - SHA256 Setup: `EB8F1F471C870CF788DF3680811B0808A7A9BEA014E14666A8340D9F476257DD`.
+  - SHA256 Portable: `C2912A1917740199E1E7D7093BAEF7AEDEA486D9E4D301588A230BECD95B14A2`.
+- **Siguiente paso inmediato:** el usuario publicará el release `v1.1.3` con los artefactos de `dist/`; no se realizó commit ni push desde esta sesión.
+- **Riesgos vigentes:** X e Instagram pueden seguir bloqueando el acceso si la sesión/cookies no tienen autorización; el cambio solo garantiza que el motivo se explique correctamente.

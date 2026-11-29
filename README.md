@@ -7,7 +7,7 @@
 **Suite multimedia de escritorio híbrida (GUI + CLI) para Windows 10/11 x64**  
 *Descarga multiplataforma (+1,800 sitios), buscador de música/videos sin API keys, Taller FFmpeg local, CLI en `PATH` y extensión Manifest V3 sin CORS — 100 % local y autocontenido.*
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.2-1F6FEB?style=flat-square)](https://github.com/KevinGil12C/tools-download/releases)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.3-1F6FEB?style=flat-square)](https://github.com/KevinGil12C/tools-download/releases)
 [![Plataforma](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/KevinGil12C/tools-download)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-2EA043?style=flat-square)](./build/license.txt)
 [![Privacidad](https://img.shields.io/badge/privacidad-100%25%20local%20%C2%B7%200%20telemetr%C3%ADa-8957E5?style=flat-square)](#seguridad-y-privacidad)
@@ -108,6 +108,23 @@ La interfaz de escritorio cuenta con **Splash Screen nativo**, barra de título 
 - **Archivo cookies.txt:** en **Ajustes > General** puedes elegir un archivo Netscape `cookies.txt`. Se pasa como `--cookies` y **tiene prioridad sobre el navegador**. Es la opción recomendada para X/Twitter e Instagram cuando el navegador es Chromium/Edge en Windows.
 - **Videos sensibles de X/Twitter:** si `yt-dlp` responde `No video could be found in this tweet` o `Video #1 is unavailable`, la app muestra una guía en español. X devuelve un `TweetTombstone` para tweets con contenido sensible o restringido por edad; abre el enlace con una cuenta autorizada, habilita la visualización de contenido sensible en X, usa cookies válidas (`cookies.txt` o Firefox) y comprueba que el video sea público y que la URL no lleve `/video/1`. Esto **no elude** cuentas privadas ni contenido protegido sin autorización.
 - **Reels de Instagram con límite de acceso:** si aparece `redirected to the login page` o `exceeded the rate-limit`, la app explica que se requiere una sesión autorizada. Configura `cookies.txt` o cookies del navegador de una cuenta que pueda ver el reel y verifica que sea público. Esto **no elude** cuentas privadas ni contenido protegido sin autorización.
+#### Cómo crear un `cookies.txt` para X/Twitter e Instagram
+
+Usa solo una cuenta propia con acceso al contenido público que quieres descargar.
+
+1. Inicia sesión en `x.com` o `instagram.com`.
+2. Exporta las cookies de ese dominio desde una extensión tipo **Export Cookies** o **Get cookies.txt LOCALLY**.
+3. Si la extensión permite elegir formato, selecciona **Netscape / cookies.txt** y guarda, por ejemplo, `x-cookies.txt`.
+4. Si solo genera JSON, guarda ese JSON como `x-cookies.json` y conviértelo en PowerShell desde la misma carpeta:
+
+```powershell
+node -e "const fs=require('fs');const a=JSON.parse(fs.readFileSync('x-cookies.json','utf8'));const l=a.map(c=>[c.domain,c.domain.startsWith('.')?'TRUE':'FALSE',c.path||'/',c.secure?'TRUE':'FALSE',Math.floor(c.expires>0?c.expires:0),c.name,String(c.value).replace(/\t/g,' ')].join('\t'));fs.writeFileSync('x-cookies.txt','# Netscape HTTP Cookie File\n\n'+l.join('\n')+'\n');"
+```
+
+El archivo resultante debe empezar con `# Netscape HTTP Cookie File`. Después ve a **Ajustes > General > Archivo cookies.txt > Elegir...**, selecciona `x-cookies.txt` y vuelve a descargar. En **Registros > Comandos** debe aparecer `--cookies "C:\...\x-cookies.txt"`.
+
+Para quitarlo, pulsa **Quitar** en esa misma fila. Si la sesión caduca, vuelve a exportar el archivo. No compartas el `cookies.txt`: contiene credenciales de tu cuenta.
+
 - **Monitor de canales:** activa el switch **Monitor de canales** en Ajustes y elige el intervalo (1, 3, 6, 12 o 24 h). La primera ejecución solo registra los videos conocidos para no avisar de todo el historial; después emite notificaciones del sistema y avisos en la GUI cuando aparecen videos nuevos.
 - **Notificaciones:** avisos del sistema al completar o fallar descargas, al terminar o fallar el Taller FFmpeg, cuando hay videos nuevos y cuando se publica una versión nueva.
 - **Biblioteca portátil:** **Exportar JSON** y **Importar JSON** en la vista Biblioteca sincronizan catálogo, canales y preferencias de formato/perfiles. La importación fusiona por `id` (elementos) y `url` (canales), sin duplicados.
