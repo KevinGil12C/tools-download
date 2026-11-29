@@ -929,3 +929,112 @@ fases 3, 4 y 6, incluyendo el EULA (`build/license.txt`) en el instalador NSIS.
   - `normalizeSettings()` verificado: `audioQuality:'192k'` se normaliza a `192K`, el perfil SoundCloud conserva `256K` y los perfiles.video quedan en `320K`.
 - **Siguiente paso inmediato:** recompilar al publicar y verificar en GUI que el toggle Vídeo/Audio oculte los controles esperados; queda pendiente la publicación de `version.json` y Releases.
 - **Riesgos vigentes:** limitar a 2 hilos puede alargar la optimización en videos muy largos; la compatibilidad sigue recodificando cuando el formato elegido no es H.264/AAC, aunque con consumo acotado.
+
+### 2026-11-28 — v1.1.0: reanudación, cola pausable e historial de descargados
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambio retrocompatible sobre Fases 2/3/5/6/7/8 sin alterar contrato CLI, PATH, puente ni artefactos.
+- **Motivo:** el usuario pidió preparar una nueva versión con reanudación de descargas, control real de la cola y evitación de duplicados en canales/playlists.
+- **Archivos creados/actualizados:**
+  - `package.json`, `package-lock.json`, `version.json`, `extension/manifest.json`, `src/renderer/index.html` y `src/renderer/splash.html`: versión elevada a `1.1.0` y notas del manifiesto remoto.
+  - `src/main/store.js`: nuevos ajustes persistentes `resumeDownloads` (por defecto `true`), `skipDownloaded` (por defecto `true`) y `maxConcurrent` (`1`–`3`, por defecto `1`), con normalización y validación.
+  - `src/main/downloader.js`: `normalizeDownloadOptions()` acepta `resumeDownloads` y `downloadArchive`; `buildArgs()` agrega `--continue`, `--no-overwrites` y `--download-archive <archivo>` cuando corresponden.
+  - `src/main/main.js`: `applyDownloadDefaults()` inyecta el historial `download-archive.txt` de `app.getPath('userData')`; `download:start` admite `jobId`, permite varias descargas activas y etiqueta todos los eventos (`download:progress`/`log`/`command`/`done`/`error`) con ese id; `download:abort` cancela por id; el puente reutiliza los mismos defaults.
+  - `src/main/preload.js`: `abortDownload(jobId)` pasa el identificador al IPC.
+  - `src/renderer/index.html`: botones **Pausar/Reanudar cola** en YouTube y Universal, y ajustes de reanudación, omisión de ya descargados y concurrencia.
+  - `src/renderer/app.js`: `pumpQueue()` respeta `queuePaused` y `maxConcurrent`, los eventos se enlazan por `jobId`, la cancelación pide confirmación, el estado `Reanudando descarga parcial...` aparece al detectar `Resuming download`, y los cambios de concurrencia vuelven a bombear la cola.
+  - `README.md`: documentadas las tres funciones nuevas y badge de versión `1.1.0`.
+- **Decisiones:**
+  - `--continue` se usa con `--no-part` implícito de `yt-dlp`; la limpieza de parciales existente solo elimina archivos creados durante el job actual, por lo que no destruye reanudaciones pendientes.
+  - El archivo de historial se guarda en `app.getPath('userData')` y nunca se expone al renderer; la CLI no lo usa salvo que se pase `downloadArchive` de forma explícita, preservando su comportamiento anterior.
+  - La concurrencia se limita en el renderer y se propagan ids en los eventos para evitar que los progresos se mezclen cuando hay 2 o 3 descargas activas.
+  - El valor por defecto sigue siendo una descarga a la vez; los usuarios pueden aumentarlo manualmente.
+- **Validación ejecutada:**
+  - `node --check` correcto en `constants.js`, `store.js`, `downloader.js`, `main.js`, `preload.js`, `app.js`, `background.js` y `popup.js`; `JSON.parse` correcto de `package.json`, `package-lock.json`, `version.json` y `extension/manifest.json`.
+  - `normalizeSettings({resumeDownloads:false,maxConcurrent:9})` devolvió `resumeDownloads:false`, `skipDownloaded:true` y `maxConcurrent:3` (tope aplicado).
+  - `buildArgs()` verificado: `--continue`, `--no-overwrites` y `--download-archive C:\Users\me\AppData\Roaming\archive.txt` presentes junto al selector H.264/AAC y `-threads 2`.
+  - `npm run build:win` finalizado con código `0`; artefactos `dist/Tools-Download-Setup.exe` (198.7 MB) y `dist/Tools-Download-Portable.exe` (198.3 MB).
+  - Portable `--version` imprimió `Tools Download 1.1.0` con autores, web, repositorio y soporte oficiales.
+  - GUI empaquetada inspeccionada por CDP en `9351` con perfil temporal: `version: "v1.1.0"`, `views: 11`, `controls: []`, `pauseButtons: 2`, toggle `Pausar cola → Reanudar cola → Pausar cola`, `apiAbort: true`, `resumeDownloads: true`, `skipDownloaded: true`, `maxConcurrent: 1` y `errors: []`.
+- **Siguiente paso inmediato:** el usuario publicará el release `v1.1.0` con los artefactos de `dist/`; no se realizó commit ni push desde esta sesión.
+- **Riesgos vigentes:** aumentar la concurrencia incrementa el uso de CPU/disco; el historial `download-archive.txt` se guarda por perfil de usuario y no se sincroniza entre instalaciones; ejecutables sin firma EV (SmartScreen/antivirus).
+
+### 2026-11-28 — v1.1.1: cookies.txt y guía clara para videos sensibles de X/Twitter
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambio retrocompatible sobre Fases 3/6/8 sin alterar CLI, PATH, puente, extensión ni contrato de artefactos.
+- **Motivo:** el usuario reportó `No video could be found in this tweet` / `Video #1 is unavailable` en X y preguntó si existía una forma legítima de acceder a videos marcados como sensibles por la plataforma.
+- **Archivos actualizados:**
+  - `src/main/constants.js`: `DEFAULT_COOKIES_FILE`.
+  - `src/main/store.js`: ajuste persistente `cookiesFile` con normalización, validación y conservación retrocompatible de configuraciones anteriores.
+  - `src/main/downloader.js`: `sanitizeCookiesFile()`, `--cookies <archivo>` con prioridad sobre `--cookies-from-browser`, captura de líneas `ERROR:`, y `friendlyErrorMessage()` / `formatFailureMessage()` para X/Twitter.
+  - `src/main/main.js`: `applyDownloadDefaults()` propaga `cookiesFile`, `cookiesFromBrowser` y `browserProfile` también al puente local; nuevo IPC `dialog:choose-cookies`.
+  - `src/main/preload.js`: API `chooseCookiesFile()`.
+  - `src/renderer/index.html` y `src/renderer/app.js`: campo **Archivo cookies.txt** con botones **Elegir...** y **Quitar**, sincronización con Ajustes y propagación a cada trabajo de la cola.
+  - `package.json`, `package-lock.json`, `version.json`, `extension/manifest.json`, `src/renderer/index.html` y `src/renderer/splash.html`: versión elevada a `1.1.1`.
+  - `README.md`: documentados `cookies.txt`, la prioridad sobre el navegador y la guía para contenido sensible de X sin eludir cuentas privadas ni contenido protegido.
+- **Decisiones:**
+  - El archivo `cookies.txt` se pasa con `--cookies` y gana sobre el navegador para no enviar opciones de autenticación contradictorias; si falta el archivo, se devuelve un error legible en español.
+  - El mensaje de X explica que `TweetTombstone` puede indicar contenido sensible, restricción por edad o video eliminado, y recomienda sesión autorizada, preferencias de contenido sensible en X, cookies válidas (Mejor Firefox o `cookies.txt` en Windows), URL sin `/video/1` y actualizar `yt-dlp`.
+  - No se implementa ninguna evasión de cuentas privadas, protegidas o sin autorización.
+  - Se elevó a `1.1.1` porque los artefactos `v1.1.0` ya habían sido compilados y entregados al usuario para publicación.
+- **Validación ejecutada:**
+  - `node --check` correcto en `constants.js`, `store.js`, `downloader.js`, `main.js`, `preload.js` y `app.js`; `JSON.parse` correcto de `package.json`, `package-lock.json`, `version.json` y `extension/manifest.json`.
+  - Smoke test puro: `cookiesFile` existente generó `--cookies` y **no** `--cookies-from-browser` aunque había un navegador configurado; `friendlyErrorMessage()` devolvió la guía en español para el error reportado; archivo inexistente devolvió `Archivo de cookies no encontrado: ...`.
+  - `npm run build:win` finalizado con código `0`; artefactos `dist/Tools-Download-Setup.exe` (198.7 MB) y `dist/Tools-Download-Portable.exe` (198.3 MB).
+  - SHA256 Setup: `58931A2EE9A2833CD786D45D2D7375AD2824C50D6DFF9AA58FD0D3AFF8B88B33`.
+  - SHA256 Portable: `594D0092813A78E349C90F82D31D743C91F2E8834DD402C956ED8FBE98627099`.
+  - Portable CLI `--version` imprimió `Tools Download 1.1.1` con autor, web, repositorio y soporte oficiales.
+  - GUI portable inspeccionada por CDP en `9352` con perfil temporal: `version: "v1.1.1"`, `aboutVersion: "v1.1.1"`, `views: 11`, `controls: []`, `chooseCookiesFile: true` y `errors: []`.
+- **Siguiente paso inmediato:** el usuario publicará el release `v1.1.1` con los artefactos de `dist/`; no se realizó commit ni push desde esta sesión.
+- **Riesgos vigentes:** X puede seguir bloqueando el video si la cuenta, IP o cookies no tienen autorización; las cookies de Chromium/Edge pueden fallar en Windows; ejecutables sin firma EV (SmartScreen/antivirus).
+
+### 2026-11-28 — EULA del instalador en texto plano sin HTML/CSS
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambio retrocompatible sobre Fases 1/8 sin alterar CLI, GUI, puente, extensión ni contrato de artefactos.
+- **Motivo:** el usuario pidió que los Términos y Condiciones del instalador sean texto plano sencillo, sin HTML ni CSS.
+- **Archivos actualizados:**
+  - `package.json`: `build.nsis.license = "build/license.txt"`, eliminado el script `license:html` y los prefijos `npm run license:html` de todos los comandos de compilación.
+  - `build/installer.nsh`: copia/desinstala `Terminos y Condiciones.txt`; la página final vuelve a mostrar una segunda `MUI_PAGE_LICENSE` con `build/license.txt`, sin `LicenseShow` ni `EmbedHTML`.
+  - `scripts/generate-license-html.js` y `build/license.html`: eliminados por innecesarios.
+  - `.gitignore`: retirada la regla obsoleta de `build/license.html`.
+  - `README.md`: instalación documentada con EULA en texto plano dentro del asistente.
+  - `version.json`: notas de `1.1.1` actualizadas para incluir este cambio.
+- **Decisiones:**
+  - Se usa el mismo `build/license.txt` (UTF-8 con BOM) para el instalador y el visor de **Soporte y Legal** de la GUI; ya no existe una versión HTML paralela.
+  - La opción final **Ver Términos y Condiciones al finalizar** se mantiene, pero ahora abre una segunda página NSIS de texto plano con botón **Cerrar**, sin navegador ni CSS.
+  - Se conserva la versión `1.1.1` porque el release aún no fue publicado por el usuario; los hashes anteriores quedan obsoletos.
+- **Validación ejecutada:**
+  - `JSON.parse` correcto de `package.json` y `version.json`; no quedan referencias activas a `license.html`, `generate-license-html`, `license:html`, `LicenseShow` ni `EmbedHTML` fuera del historial de Handoff.
+  - `npm run build:win` finalizado con código `0`; artefactos `dist/Tools-Download-Setup.exe` (198.7 MB) y `dist/Tools-Download-Portable.exe` (198.3 MB).
+  - Instalación silenciosa E2E en `C:\Users\Kevscl\AppData\Local\Temp\opencode\td-eula-plain`: `INSTALL_EXIT=0`, `Terminos y Condiciones.txt` presente (3675 bytes), `Terminos y Condiciones.html` ausente.
+  - Desinstalación silenciosa: `UNINSTALL_EXIT=0`, entrada del PATH eliminada, PATH normalizado restaurado y clave `HKCU\Software\ToolsDownload` removida.
+  - Portable CLI `--version` imprimió `Tools Download 1.1.1`.
+  - SHA256 Setup: `C25B8AFDB57E2AE75DF7D0E087D358416D2B5BB10C09349511C2F9AAA4809054`.
+  - SHA256 Portable: `D450091124579FEEEB646E99A0AA52D3632F0713AF5BA1CB7D751E6CF8DBADFE`.
+- **Estado posterior:** estos artefactos de `v1.1.1` quedaron reemplazados por `v1.1.2`; ver entrada siguiente.
+- **Riesgos vigentes:** ejecutables sin firma EV (SmartScreen/antivirus).
+
+### 2026-11-28 — v1.1.2: descargas más rápidas y watchdog tolerante con postprocesamiento
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; fix retrocompatible en el motor `yt-dlp` sin cambios en CLI, GUI, puente, extensión ni contrato de artefactos.
+- **Motivo:** el usuario reportó `21:04:50 [ERROR] Tiempo de espera agotado sin respuesta del descargador.` y que, tras **Reintentar**, la descarga terminaba correctamente pero tardaba demasiado.
+- **Causa identificada:** el modo compatibilidad siempre ejecutaba `--recode-video mp4` con `libx264 -preset veryfast -crf 20 -threads 2`, incluso cuando el video ya era AVC/H.264 + AAC; esa recodificación innecesaria podía superar el watchdog de 120 s durante el postprocesamiento, donde yt-dlp no imprime progreso.
+- **Archivos actualizados:**
+  - `src/main/downloader.js`: selector estricto `vcodec^=avc1` + `acodec^=mp4a` con remux por stream copy y `+faststart`; fallback automático a la transcodificación anterior cuando no existe formato compatible; `DEFAULT_TIMEOUT_MS = 600000`, `POSTPROCESS_TIMEOUT_MS = 900000` y `SOCKET_TIMEOUT_SECONDS = 60`; el watchdog detecta `[Merger]`, `[VideoConvertor]`, `[ffmpeg]` y mensajes de postprocesamiento para no cortar la conversión legítima; `friendlyErrorMessage()` traduce el `rate-limit` de Instagram en una guía en español.
+  - `package.json`, `package-lock.json`, `version.json`, `extension/manifest.json`, `README.md`, `src/renderer/index.html` y `src/renderer/splash.html`: versión elevada a `1.1.2`; `README.md` y el etiquetado de Ajustes también cubren `cookies.txt` para Instagram.
+- **Decisiones:**
+  - Cuando hay AVC/AAC disponible, se evita re-encode completo: se usa `-c copy -movflags +faststart -threads 2`, preservando compatibilidad y acelerando mucho la descarga.
+  - Si yt-dlp responde `requested format is not available` / `no matching format found`, se reintenta una sola vez con el selector amplio y la transcodificación H.264/AAC original; no se pierde compatibilidad anti-congelamiento.
+  - Se elevó a `1.1.2` porque ya existían artefactos `v1.1.1` entregados al usuario para publicación.
+- **Validación ejecutada:**
+  - `node --check src/main/downloader.js` correcto; `JSON.parse` correcto de `package.json`, `package-lock.json`, `version.json` y `extension/manifest.json`.
+  - Args generados con `strict=true`: `bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/...` y `ffmpeg:-c copy -movflags +faststart -threads 2`; con `strict=false`: `ffmpeg:-c:v libx264 ...`; `--socket-timeout 60`.
+  - Descarga real de `https://www.youtube.com/watch?v=jNQXAC9IVRw` en `480p`: `DONE` correcto, formats `133+140`, merge a MP4, sin transcodificación, `moov=36` antes que `mdat=10826` (faststart activo), 744413 bytes.
+  - Detection unitaria: `[Merger] Merging formats into video.mp4` activó `inPostProcessing=true`; timeout efectivo `600000`.
+  - `friendlyErrorMessage()` con `ERROR: [Instagram] ... redirected to the login page ... exceeded the rate-limit` devolvió guía en español con `cookies.txt`/cookies del navegador y sin prometer evadir contenido privado.
+  - `npm run build:win` finalizado con código `0`.
+  - Portable CLI `--version` imprimió `Tools Download 1.1.2`.
+  - GUI portable inspeccionada por CDP en `9352` con perfil temporal: `version: "v1.1.2"`, `aboutVersion: "v1.1.2"`, `views: 11`, `controls: []`, `chooseCookiesFile: true`, `errors: []`.
+  - SHA256 Setup: `568DBC061F780CD8ECE66128678F5B676105A9739EDCF9517807172CFFBAA4F5`.
+  - SHA256 Portable: `0D6F010BB0EC0D900F0A0B5D318DBE5035A856173CC69794F19311BBADD7C4C8`.
+- **Siguiente paso inmediato:** el usuario publicará el release `v1.1.2` con los artefactos de `dist/`; no se realizó commit ni push desde esta sesión.
+- **Riesgos vigentes:** ejecutables sin firma EV (SmartScreen/antivirus); servidores muy lentos pueden seguir agotando el socket de 60 s, pero ya no se corta una conversión local legítima.

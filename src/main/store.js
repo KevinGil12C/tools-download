@@ -16,6 +16,7 @@ const {
   DEFAULT_SUBTITLE_FORMAT,
   DEFAULT_SUBTITLE_LANGS,
   DEFAULT_COOKIE_BROWSER,
+  DEFAULT_COOKIES_FILE,
   DEFAULT_PLATFORM_PROFILES
 } = require('./constants');
 
@@ -26,6 +27,9 @@ const BASE_DEFAULTS = {
   audioQuality: DEFAULT_AUDIO_QUALITY,
   outputDir: '',
   playlist: false,
+  resumeDownloads: true,
+  skipDownloaded: true,
+  maxConcurrent: 1,
   compatibility: true,
   subtitles: false,
   subtitleLangs: DEFAULT_SUBTITLE_LANGS,
@@ -35,6 +39,7 @@ const BASE_DEFAULTS = {
   notifications: true,
   cookiesFromBrowser: DEFAULT_COOKIE_BROWSER,
   browserProfile: '',
+  cookiesFile: DEFAULT_COOKIES_FILE,
   platformProfiles: DEFAULT_PLATFORM_PROFILES,
   monitorChannels: false,
   channelMonitorHours: 6,
@@ -49,6 +54,9 @@ const EDITABLE_KEYS = [
   'audioQuality',
   'outputDir',
   'playlist',
+  'resumeDownloads',
+  'skipDownloaded',
+  'maxConcurrent',
   'compatibility',
   'subtitles',
   'subtitleLangs',
@@ -58,6 +66,7 @@ const EDITABLE_KEYS = [
   'notifications',
   'cookiesFromBrowser',
   'browserProfile',
+  'cookiesFile',
   'platformProfiles',
   'monitorChannels',
   'channelMonitorHours',
@@ -164,6 +173,17 @@ function normalizeSettings(input, base = BASE_DEFAULTS) {
     result.audioQuality = audioQuality;
   }
 
+  if (typeof source.resumeDownloads === 'boolean') {
+    result.resumeDownloads = source.resumeDownloads;
+  }
+  if (typeof source.skipDownloaded === 'boolean') {
+    result.skipDownloaded = source.skipDownloaded;
+  }
+  const maxConcurrent = Number(source.maxConcurrent);
+  if (Number.isFinite(maxConcurrent)) {
+    result.maxConcurrent = Math.min(3, Math.max(1, Math.round(maxConcurrent)));
+  }
+
   const outputDir = cleanPath(source.outputDir);
   if (outputDir) {
     result.outputDir = path.resolve(outputDir);
@@ -213,6 +233,9 @@ function normalizeSettings(input, base = BASE_DEFAULTS) {
   result.browserProfile = cleanBrowserProfile(
     source.browserProfile === undefined ? fallback.browserProfile : source.browserProfile
   );
+  result.cookiesFile = cleanPath(
+    source.cookiesFile === undefined ? fallback.cookiesFile : source.cookiesFile
+  ).slice(0, 1024);
   result.platformProfiles = normalizePlatformProfiles(
     source.platformProfiles === undefined
       ? fallback.platformProfiles
@@ -315,6 +338,19 @@ function validatePartial(partial) {
     }
   }
 
+  for (const key of ['resumeDownloads', 'skipDownloaded']) {
+    if (key in partial && typeof partial[key] !== 'boolean') {
+      throw new Error(`El valor de ${key} debe ser booleano.`);
+    }
+  }
+
+  if ('maxConcurrent' in partial) {
+    const value = Number(partial.maxConcurrent);
+    if (!Number.isFinite(value) || value < 1 || value > 3) {
+      throw new Error('Las descargas simultaneas deben estar entre 1 y 3.');
+    }
+  }
+
   if ('outputDir' in partial) {
     const value = cleanPath(partial.outputDir);
     if (!value) {
@@ -389,6 +425,13 @@ function validatePartial(partial) {
     if (partial.browserProfile.length > 60) {
       throw new Error('El perfil del navegador es demasiado largo.');
     }
+  }
+
+  if ('cookiesFile' in partial && typeof partial.cookiesFile !== 'string') {
+    throw new Error('La ruta del archivo de cookies debe ser una cadena.');
+  }
+  if (typeof partial.cookiesFile === 'string' && partial.cookiesFile.length > 1024) {
+    throw new Error('La ruta del archivo de cookies es demasiado larga.');
   }
 
   if ('platformProfiles' in partial) {

@@ -207,6 +207,7 @@
             <strong style="font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Cola de descargas en vivo</strong>
             <span id="yt-queue-count" class="chip">0</span>
             <div class="spacer"></div>
+            <button id="yt-queue-pause" class="btn sm" type="button" data-queue-pause>Pausar cola</button>
             <button id="yt-clear-done" class="btn sm" type="button">Limpiar completadas</button>
           </div>
           <div id="yt-queue-list" class="queue-list"></div>
@@ -345,6 +346,11 @@
             <span class="chip">+1,800 sitios</span>
           </div>
 
+          <div class="row" style="margin-top:10px;">
+            <strong style="font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;">Cola universal</strong>
+            <div class="spacer"></div>
+            <button id="univ-queue-pause" class="btn sm" type="button" data-queue-pause>Pausar cola</button>
+          </div>
           <div id="univ-queue-list" class="queue-list"></div>
         </section>
 
@@ -730,6 +736,17 @@
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
+                    <h3>Archivo cookies.txt (recomendado para X/Twitter e Instagram)</h3>
+                    <p>Se pasa a yt-dlp como --cookies y tiene prioridad sobre el navegador. Exporta las cookies en formato Netscape desde una sesión autorizada.</p>
+                  </div>
+                  <div class="row">
+                    <input id="set-cookies-file" class="input" type="text" style="width:320px;" placeholder="Sin archivo" readonly>
+                    <button id="set-cookies-file-btn" class="btn sm" type="button">Elegir...</button>
+                    <button id="set-cookies-file-clear" class="btn sm" type="button">Quitar</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
                     <h3>Perfiles por plataforma</h3>
                     <p>Guarda formato, calidad y subtítulos actuales para YouTube, TikTok, Instagram, SoundCloud, Facebook o Genérico.</p>
                   </div>
@@ -816,6 +833,31 @@
                   </div>
                   <label class="switch"><input id="set-playlist" type="checkbox"><span class="switch-track"></span></label>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Reanudar descargas parciales</h3>
+                    <p>Continúa archivos `.part` interrumpidos en lugar de empezar de cero.</p>
+                  </div>
+                  <label class="switch"><input id="set-resume" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Omitir videos ya descargados</h3>
+                    <p>Usa un historial local para no volver a bajar canales o playlists repetidos.</p>
+                  </div>
+                  <label class="switch"><input id="set-skip-downloaded" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Descargas simultáneas</h3>
+                    <p>Máximo de trabajos de la cola ejecutándose a la vez (1 a 3).</p>
+                  </div>
+                  <select id="set-max-concurrent" class="select">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                  </select>
+                </div>
               </div>
 
               <div id="stab-deps" class="settings-pane">
@@ -884,7 +926,7 @@
                   <div>
                     <div class="row" style="gap:8px;">
                       <strong style="font-size:16px;">Tools Download</strong>
-                      <span id="about-version" class="chip ok">v1.0.0</span>
+                      <span id="about-version" class="chip ok">v1.1.2</span>
                     </div>
                     <span style="color:var(--muted);font-size:12px;">100% local · sin telemetría · Licencia MIT</span>
                   </div>
@@ -997,7 +1039,7 @@
           <span id="sb-path" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
         </div>
         <div class="status-bar-right">
-          <span id="sb-version">v1.0.0</span>
+          <span id="sb-version">v1.1.2</span>
           <button id="sb-support" class="status-link" type="button" data-external="mailto:developer@kevscl.com">developer@kevscl.com</button>
         </div>
       </footer>

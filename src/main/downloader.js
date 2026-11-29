@@ -12,7 +12,8 @@ const {
   SUBTITLE_FORMATS,
   COOKIE_BROWSERS,
   DEFAULT_SUBTITLE_FORMAT,
-  DEFAULT_SUBTITLE_LANGS
+  DEFAULT_SUBTITLE_LANGS,
+  DEFAULT_COOKIES_FILE
 } = require('./constants');
 const { normalizeUrl } = require('./cli');
 
@@ -42,11 +43,19 @@ const COMPATIBILITY_ARGS = [
   '-movflags +faststart',
   '-threads 2'
 ].join(' ');
+const REMUX_COMPATIBILITY_ARGS = [
+  '-c copy',
+  '-movflags +faststart',
+  '-threads 2'
+].join(' ');
 
-const DEFAULT_TIMEOUT_MS = 120000;
-const SOCKET_TIMEOUT_SECONDS = 30;
+const DEFAULT_TIMEOUT_MS = 600000;
+const POSTPROCESS_TIMEOUT_MS = 900000;
+const SOCKET_TIMEOUT_SECONDS = 60;
 const MAX_FORBIDDEN_RETRIES = 1;
 const FORBIDDEN_RETRY_DELAY_MS = 1500;
+const NO_COMPATIBLE_FORMAT_RE =
+  /requested format is not available|no matching format found/i;
 const DEFAULT_SPONSORBLOCK_CATEGORIES = 'sponsor,selfpromo,interaction';
 const EXPORT_FIELDS = [
   'index',
@@ -100,6 +109,90 @@ function sanitizeCookiesFromBrowser(value, profile = '') {
   const extraProfile = typeof profile === 'string' ? profile.trim().replace(/[\r\n]+/g, ' ').slice(0, 60) : '';
   const selected = inlineProfile || extraProfile;
   return selected ? `${browser}:${selected}` : browser;
+}
+
+function sanitizeCookiesFile(value) {
+  const raw =
+    typeof value === 'string'
+      ? value.trim().replace(/^["']|["']$/g, '').trim()
+      : '';
+  if (!raw || raw === DEFAULT_COOKIES_FILE) {
+    return '';
+  }
+  const resolved = path.resolve(raw);
+  let stats;
+  try {
+    stats = fs.statSync(resolved);
+  } catch (_error) {
+    throw new Error(`Archivo de cookies no encontrado: ${resolved}`);
+  }
+  if (!stats.isFile()) {
+    throw new Error(`La ruta de cookies no es un archivo: ${resolved}`);
+  }
+  return resolved;
+}
+
+function friendlyErrorMessage(text, options = {}) {
+  const detail = String(text || '').trim();
+  if (!detail) {
+    return '';
+  }
+  const url = String(options.url || '');
+  const isTwitter =
+    /\[twitter\]|twitter\.com/i.test(detail) ||
+    /(?:^|\/\/)www\.(?:x|twitter)\.com/i.test(url) ||
+    /(?:^|\/\/)x\.com/i.test(url);
+  const isBlocked =
+    /No video could be found in this tweet|Video #\d+ is unavailable|TweetTombstone|age[- ]restricted|sensitive/i.test(
+      detail
+    );
+  const isInstagram =
+    /\[instagram\]|instagram\.com/i.test(detail) ||
+    /instagram\.com/i.test(url);
+  const isInstagramLoginRequired =
+    /redirected to the login page|rate-limit|exceeded the rate-limit|use --cookies/i.test(
+      detail
+    );
+  if (isInstagram && isInstagramLoginRequired) {
+    const cookieHint = options.cookiesFile
+      ? 'El archivo de cookies configurado no tuvo acceso; verifica que pertenezca a una cuenta con acceso al reel.'
+      : options.cookiesFromBrowser
+        ? 'Prueba con Firefox o con un archivo cookies.txt; en Windows las cookies de Chromium/Edge pueden fallar.'
+        : 'En Ajustes elige Cookies del navegador o un archivo cookies.txt de una cuenta autorizada.';
+    return [
+      'Instagram limitó el acceso anónimo y redirigió el reel a la página de inicio de sesión.',
+      'Abre el enlace con una cuenta que pueda ver el reel y comprueba que sea público.',
+      cookieHint,
+      'Si el reel es privado o tu cuenta no tiene acceso, no se puede descargar desde esta sesión.'
+    ].join(' ');
+  }
+  if (!isTwitter || !isBlocked) {
+    return detail;
+  }
+  const cookieHint = options.cookiesFile
+    ? 'El archivo de cookies configurado no tuvo acceso; revisa que corresponda a la cuenta correcta.'
+    : options.cookiesFromBrowser
+      ? 'Prueba con Firefox o con un archivo cookies.txt; en Windows las cookies de Chromium/Edge pueden fallar.'
+      : 'En Ajustes elige Firefox en Cookies del navegador o un archivo cookies.txt; en Windows las cookies de Chromium/Edge pueden fallar.';
+  return [
+    'X/Twitter no expone este video sin una sesión autorizada: puede estar marcado como sensible, restringido por edad o haber sido eliminado.',
+    'Abre el enlace en X con una cuenta que tenga permitido ver contenido sensible y comprueba que el video sea público.',
+    cookieHint,
+    'Usa el enlace directo del tweet sin el sufijo /video/1 y actualiza yt-dlp desde Ajustes.'
+  ].join(' ');
+}
+
+function formatFailureMessage(errorLines, code, options) {
+  const detail = errorLines.slice(-8).join('\n').trim();
+  const friendly = friendlyErrorMessage(detail, options);
+  if (!friendly || friendly === detail) {
+    return detail || `yt-dlp termino con codigo ${code}.`;
+  }
+  const first =
+    detail
+      .split('\n')
+      .find((line) => /ERROR:/i.test(line)) || detail.split('\n')[0];
+  return `yt-dlp termino con codigo ${code}. ${friendly} Motivo de yt-dlp: ${first}`;
 }
 
 function cleanupPartialFiles(outputDir, since) {
@@ -196,10 +289,16 @@ function normalizeDownloadOptions(options = {}) {
     options.sponsorBlockCategories
   );
   const subtitlesOnly = Boolean(options.subtitlesOnly);
+  const resumeDownloads = options.resumeDownloads !== false;
+  const downloadArchive =
+    typeof options.downloadArchive === 'string' && options.downloadArchive.trim()
+      ? path.resolve(options.downloadArchive.trim())
+      : '';
   const cookiesFromBrowser = sanitizeCookiesFromBrowser(
     options.cookiesFromBrowser,
     options.browserProfile
   );
+  const cookiesFile = sanitizeCookiesFile(options.cookiesFile);
 
   return {
     url,
@@ -209,7 +308,10 @@ function normalizeDownloadOptions(options = {}) {
     outputDir: path.resolve(outputDirValue),
     playlist: Boolean(options.playlist || playlistItems),
     playlistItems,
+    resumeDownloads,
+    downloadArchive,
     compatibility: options.compatibility !== false,
+    compatibilityStrict: options.compatibilityStrict !== false,
     subs: Boolean(options.subs || options.subtitles || subtitlesOnly),
     subtitlesOnly,
     subLangs,
@@ -219,6 +321,7 @@ function normalizeDownloadOptions(options = {}) {
     sponsorBlock,
     sponsorBlockCategories,
     cookiesFromBrowser,
+    cookiesFile,
     verboseLogs: Boolean(options.verboseLogs),
     timeoutMs:
       Number.isFinite(timeoutMs) && timeoutMs > 0
@@ -243,6 +346,15 @@ function formatSelector(quality) {
     `bestvideo${maxHeight}+bestaudio`,
     `best${maxHeight}`,
     'best'
+  ].join('/');
+}
+
+function compatibleSelector(quality) {
+  const maxHeight = quality === 'best' ? '' : `[height<=${quality}]`;
+  return [
+    `bestvideo${maxHeight}[vcodec^=avc1]+bestaudio[acodec^=mp4a]`,
+    `best${maxHeight}[vcodec^=avc1][acodec^=mp4a]`,
+    'best[vcodec^=avc1][acodec^=mp4a]'
   ].join('/');
 }
 
@@ -284,6 +396,12 @@ function buildArgs(options, binaries) {
     '3',
     '--socket-timeout',
     String(SOCKET_TIMEOUT_SECONDS),
+    ...(options.resumeDownloads !== false
+      ? ['--continue', '--no-overwrites']
+      : []),
+    ...(options.downloadArchive
+      ? ['--download-archive', options.downloadArchive]
+      : []),
     '--ffmpeg-location',
     binaries.binDir,
     '-o',
@@ -291,7 +409,9 @@ function buildArgs(options, binaries) {
     options.playlist ? '--yes-playlist' : '--no-playlist'
   ];
 
-  if (options.cookiesFromBrowser) {
+  if (options.cookiesFile) {
+    args.push('--cookies', options.cookiesFile);
+  } else if (options.cookiesFromBrowser) {
     args.push('--cookies-from-browser', options.cookiesFromBrowser);
   }
 
@@ -320,19 +440,25 @@ function buildArgs(options, binaries) {
       options.audioQuality || DEFAULT_AUDIO_QUALITY
     );
   } else {
+    const strictCompatibility =
+      options.format === 'mp4' &&
+      options.compatibility !== false &&
+      options.compatibilityStrict !== false;
     const selector =
       options.format === 'webm'
         ? webmSelector(options.quality)
-        : formatSelector(options.quality);
+        : strictCompatibility
+          ? compatibleSelector(options.quality)
+          : formatSelector(options.quality);
     args.push('-f', selector, '--merge-output-format', options.format);
 
     if (options.format === 'mp4') {
-      if (options.compatibility) {
+      if (options.compatibility !== false) {
         args.push(
           '--recode-video',
           'mp4',
           '--postprocessor-args',
-          `ffmpeg:${COMPATIBILITY_ARGS}`
+          `ffmpeg:${strictCompatibility ? REMUX_COMPATIBILITY_ARGS : COMPATIBILITY_ARGS}`
         );
       } else {
         args.push('--remux-video', 'mp4');
@@ -484,9 +610,12 @@ class Download extends EventEmitter {
     this.timer = null;
     this.retryTimer = null;
     this.retriesUsed = 0;
+    this.compatibilityFallbackUsed = false;
+    this.inPostProcessing = false;
     this.sawForbidden = false;
     this.startedAt = 0;
     this.buffer = '';
+    this.errorLines = [];
     this.resolvePromise = null;
     this.rejectPromise = null;
     this.promise = new Promise((resolve, reject) => {
@@ -570,17 +699,28 @@ class Download extends EventEmitter {
     if (this.settled || this.options.timeoutMs <= 0) {
       return;
     }
+    const timeoutMs = this.inPostProcessing
+      ? Math.max(this.options.timeoutMs, POSTPROCESS_TIMEOUT_MS)
+      : this.options.timeoutMs;
     this.timer = setTimeout(() => {
       this.cancelled = true;
       killProcessTree(this.child);
       this.fail(new Error('Tiempo de espera agotado sin respuesta del descargador.'));
-    }, this.options.timeoutMs);
+    }, timeoutMs);
   }
 
   handleLine(line) {
     const text = line.trim();
     if (!text) {
       return;
+    }
+
+    if (
+      /^\[ffmpeg\]|^\[Merger\]|^\[VideoConvertor\]|^\[postprocessor\]|Post-processing|Post-process/i.test(
+        text
+      )
+    ) {
+      this.inPostProcessing = true;
     }
 
     this.resetTimer();
@@ -592,6 +732,11 @@ class Download extends EventEmitter {
     }
 
     this.emit('log', { level: inferLevel(text), message: text });
+
+    if (/^ERROR:/i.test(text)) {
+      this.errorLines.push(text);
+      this.errorLines = this.errorLines.slice(-12);
+    }
 
     if (/HTTP Error 403|403:\s*Forbidden/i.test(text)) {
       this.sawForbidden = true;
@@ -646,6 +791,12 @@ class Download extends EventEmitter {
         .map((part) => (/\s/.test(part) ? `"${part}"` : part))
         .join(' ');
       this.emit('command', { command: this.command, args });
+      if (this.options.cookiesFile && this.options.cookiesFromBrowser) {
+        this.emit('log', {
+          level: 'warning',
+          message: 'Archivo de cookies activo: tiene prioridad sobre el navegador.'
+        });
+      }
       if (this.options.verboseLogs) {
         this.emit('log', { level: 'info', message: `CMD: ${this.command}` });
       }
@@ -658,7 +809,30 @@ class Download extends EventEmitter {
     return this.promise;
   }
 
+  scheduleRetry(delayMs, rebuildArgs = false) {
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.settled || this.cancelled) {
+        return;
+      }
+      try {
+        if (rebuildArgs) {
+          this.args = buildArgs(this.options, this.binaries);
+          this.command = [this.binaries.ytDlp, ...this.args]
+            .map((part) => (/\s/.test(part) ? `"${part}"` : part))
+            .join(' ');
+          this.emit('command', { command: this.command, args: this.args });
+        }
+        this.spawnChild();
+      } catch (error) {
+        this.fail(error);
+      }
+    }, delayMs);
+  }
+
   spawnChild() {
+    this.errorLines = [];
+    this.inPostProcessing = false;
     this.child = spawn(this.binaries.ytDlp, this.args, {
       cwd: this.options.outputDir,
       windowsHide: true,
@@ -683,6 +857,26 @@ class Download extends EventEmitter {
         return;
       }
       if (code !== 0) {
+        const errorText = this.errorLines.join('\n');
+        if (
+          this.options.format === 'mp4' &&
+          this.options.compatibility !== false &&
+          this.options.compatibilityStrict &&
+          !this.compatibilityFallbackUsed &&
+          NO_COMPATIBLE_FORMAT_RE.test(errorText)
+        ) {
+          this.compatibilityFallbackUsed = true;
+          this.options.compatibilityStrict = false;
+          this.sawForbidden = false;
+          this.files = [];
+          this.emit('log', {
+            level: 'warning',
+            message:
+              'No hay una versión H.264/AAC compatible. Reintentando con transcodificación...'
+          });
+          this.scheduleRetry(FORBIDDEN_RETRY_DELAY_MS, true);
+          return;
+        }
         if (
           this.sawForbidden &&
           this.retriesUsed < MAX_FORBIDDEN_RETRIES &&
@@ -695,20 +889,10 @@ class Download extends EventEmitter {
             level: 'warning',
             message: `HTTP 403 del servidor. Reintentando descarga (${this.retriesUsed}/${MAX_FORBIDDEN_RETRIES})...`
           });
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = null;
-            if (this.settled || this.cancelled) {
-              return;
-            }
-            try {
-              this.spawnChild();
-            } catch (error) {
-              this.fail(error);
-            }
-          }, FORBIDDEN_RETRY_DELAY_MS);
+          this.scheduleRetry(FORBIDDEN_RETRY_DELAY_MS);
           return;
         }
-        this.fail(new Error(`yt-dlp termino con codigo ${code}.`));
+        this.fail(formatFailureMessage(this.errorLines, code, this.options));
         return;
       }
 
@@ -1127,24 +1311,28 @@ module.exports = {
   AUDIO_FORMATS,
   AUDIO_QUALITIES,
   COMPATIBILITY_ARGS,
+  REMUX_COMPATIBILITY_ARGS,
   DEFAULT_SPONSORBLOCK_CATEGORIES,
   DEFAULT_TIMEOUT_MS,
   EXPORT_FIELDS,
   Download,
   buildArgs,
   cleanupPartialFiles,
+  compatibleSelector,
   createDownload,
   downloadSubtitles,
   extractMetadata,
   fetchPlaylistOrChannel,
   formatMetadataExport,
   formatSelector,
+  friendlyErrorMessage,
   getAvailableQualities,
   getDependencyVersions,
   inferLevel,
   normalizeDownloadOptions,
   parseProgressLine,
   resolveBinaries,
+  sanitizeCookiesFile,
   sanitizeCookiesFromBrowser,
   sanitizePlaylistItems,
   searchMedia,

@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.2",
   "publishedAt": "2026-11-28T00:00:00Z",
-  "notes": "Version inicial: GUI + CLI, instalador NSIS, portable, puente local y extension MV3.",
-  "url": "https://github.com/KevinGil12C/tools-download/releases"
+  "notes": "Descargas más rápidas sin recodificación innecesaria H.264/AAC, watchdog tolerante con el postprocesamiento y guía clara para el límite de acceso anónimo de Instagram.",
+  "url": "https://github.com/KevinGil12C/tools-download/releases/tag/v1.1.2"
 }

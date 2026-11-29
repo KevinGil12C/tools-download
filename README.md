@@ -7,7 +7,7 @@
 **Suite multimedia de escritorio híbrida (GUI + CLI) para Windows 10/11 x64**  
 *Descarga multiplataforma (+1,800 sitios), buscador de música/videos sin API keys, Taller FFmpeg local, CLI en `PATH` y extensión Manifest V3 sin CORS — 100 % local y autocontenido.*
 
-[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.0.0-1F6FEB?style=flat-square)](https://github.com/KevinGil12C/tools-download/releases)
+[![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.2-1F6FEB?style=flat-square)](https://github.com/KevinGil12C/tools-download/releases)
 [![Plataforma](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows)](https://github.com/KevinGil12C/tools-download)
 [![Licencia](https://img.shields.io/badge/licencia-MIT-2EA043?style=flat-square)](./build/license.txt)
 [![Privacidad](https://img.shields.io/badge/privacidad-100%25%20local%20%C2%B7%200%20telemetr%C3%ADa-8957E5?style=flat-square)](#seguridad-y-privacidad)
@@ -54,7 +54,7 @@
 
 ### Opción A — Instalador NSIS (recomendada)
 1. Descarga **`Tools-Download-Setup.exe`** desde [Releases](https://github.com/KevinGil12C/tools-download/releases).
-2. Acepta los **Términos y Condiciones (EULA)** y elige la carpeta de instalación. Si dejas marcada la opción final **Ver Términos y Condiciones al finalizar**, el documento se abre dentro del propio instalador, sin navegador.
+2. Acepta los **Términos y Condiciones (EULA)** y elige la carpeta de instalación. El EULA se muestra como **texto plano sin HTML ni CSS**. Si dejas marcada la opción final **Ver Términos y Condiciones al finalizar**, el mismo texto se abre otra vez dentro del instalador, sin navegador.
 3. El instalador registra automáticamente el comando `tools-download` en el **`PATH` del usuario** (`HKCU\Environment\Path`) sin truncar entradas largas y refresca el entorno sin reiniciar Windows.
 
 Comprueba en una terminal nueva (CMD o PowerShell):
@@ -97,11 +97,17 @@ La interfaz de escritorio cuenta con **Splash Screen nativo**, barra de título 
 ### Funciones de productividad
 
 - **Cola persistente:** los trabajos en espera, con error o cancelados se guardan localmente y se restauran al abrir la app. Los fallidos y cancelados muestran el botón **Reintentar**.
+- **Reanudación de parciales:** los archivos `.part` interrumpidos se continúan con `--continue` en lugar de descargarse desde cero; se puede desactivar en **Ajustes > Descarga y Códecs**.
+- **Cola pausable y simultánea:** botón **Pausar/Reanudar cola** y selector de **1 a 3 descargas simultáneas**. Cancelar una descarga pide confirmación y aborta solo ese trabajo.
+- **Historial de ya descargados:** con **Omitir videos ya descargados** se mantiene `download-archive.txt` en los datos de la app, ideal para canales y playlists repetidos.
 - **Solo subtítulos:** el selector de subtítulos de YouTube y Descarga Universal incluye `Solo subtítulos (.srt)`, que omite el video con `--skip-download`.
 - **Perfiles por plataforma:** guarda una combinación de formato, calidad, calidad de audio, compatibilidad e idiomas de subtítulos por plataforma (YouTube, TikTok, Instagram, SoundCloud, Facebook y Otras) y aplícala automáticamente al pegar un enlace.
 - **Controles por tipo de medio:** al elegir **Vídeo** solo se muestran formatos de video y resolución; al elegir **Audio** solo se muestran `MP3`/`M4A` y el selector de bitrate (`320`/`256`/`192`/`128 kbps`). Aplica en **YouTube y Playlists** y en **Descarga Universal**.
 - **Compatibilidad con menor CPU:** la optimización H.264/AAC mantiene `libx264 -preset veryfast -crf 20` pero limita FFmpeg a **2 hilos** para no saturar todos los núcleos; el estado de la cola muestra `CPU limitado`.
 - **Cookies de navegador:** en **Ajustes > General** puedes elegir `none`, `chrome`, `edge`, `firefox`, `brave`, `opera`, `vivaldi`, `chromium`, `safari` o `librewolf` y un perfil opcional. Se pasa a `yt-dlp` como `--cookies-from-browser`; **actívalo solo si aceptas que la herramienta lea las cookies de ese navegador**. El valor por defecto es `none`.
+- **Archivo cookies.txt:** en **Ajustes > General** puedes elegir un archivo Netscape `cookies.txt`. Se pasa como `--cookies` y **tiene prioridad sobre el navegador**. Es la opción recomendada para X/Twitter e Instagram cuando el navegador es Chromium/Edge en Windows.
+- **Videos sensibles de X/Twitter:** si `yt-dlp` responde `No video could be found in this tweet` o `Video #1 is unavailable`, la app muestra una guía en español. X devuelve un `TweetTombstone` para tweets con contenido sensible o restringido por edad; abre el enlace con una cuenta autorizada, habilita la visualización de contenido sensible en X, usa cookies válidas (`cookies.txt` o Firefox) y comprueba que el video sea público y que la URL no lleve `/video/1`. Esto **no elude** cuentas privadas ni contenido protegido sin autorización.
+- **Reels de Instagram con límite de acceso:** si aparece `redirected to the login page` o `exceeded the rate-limit`, la app explica que se requiere una sesión autorizada. Configura `cookies.txt` o cookies del navegador de una cuenta que pueda ver el reel y verifica que sea público. Esto **no elude** cuentas privadas ni contenido protegido sin autorización.
 - **Monitor de canales:** activa el switch **Monitor de canales** en Ajustes y elige el intervalo (1, 3, 6, 12 o 24 h). La primera ejecución solo registra los videos conocidos para no avisar de todo el historial; después emite notificaciones del sistema y avisos en la GUI cuando aparecen videos nuevos.
 - **Notificaciones:** avisos del sistema al completar o fallar descargas, al terminar o fallar el Taller FFmpeg, cuando hay videos nuevos y cuando se publica una versión nueva.
 - **Biblioteca portátil:** **Exportar JSON** y **Importar JSON** en la vista Biblioteca sincronizan catálogo, canales y preferencias de formato/perfiles. La importación fusiona por `id` (elementos) y `url` (canales), sin duplicados.

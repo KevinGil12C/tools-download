@@ -121,8 +121,9 @@ const state = {
   univScope: 'single',
   univKind: 'video',
   queue: [],
-  queueBusy: false,
-  activeQueueJobId: null,
+  queuePaused: false,
+  maxConcurrent: 1,
+  activeQueueJobs: new Set(),
   channels: [],
   channelEntries: [],
   currentChannel: null,
@@ -318,7 +319,9 @@ function updateStatusBar() {
     $('header-active-text').textContent = `${totalInFlight} en curso`;
   }
 
-  if (active > 0) {
+  if (state.queuePaused && queued > 0) {
+    $('sb-state').textContent = `Cola en pausa (${queued} esperando)`;
+  } else if (active > 0) {
     $('sb-state').textContent = `Descargando (${active} activa${queued ? `, ${queued} en cola` : ''})`;
   } else if (state.procRunning) {
     $('sb-state').textContent = 'Procesando en Taller FFmpeg...';
@@ -476,6 +479,10 @@ function createQuickStartGrid(targetView) {
 /* Unified Queue Rendering (YouTube + Universal + Bridge) */
 function renderQueues() {
   $('yt-queue-count').textContent = String(state.queue.length);
+  document.querySelectorAll('[data-queue-pause]').forEach((btn) => {
+    btn.textContent = state.queuePaused ? 'Reanudar cola' : 'Pausar cola';
+    btn.classList.toggle('active', state.queuePaused);
+  });
   renderQueueInto($('yt-queue-list'), state.queue, 'youtube');
   renderQueueInto($('univ-queue-list'), state.queue, 'universal');
   updateStatusBar();
@@ -536,6 +543,8 @@ function renderQueueInto(container, items, targetView) {
     } else if (job.status === 'downloading') {
       if (job.stage === 'metadata') {
         statusBadge.textContent = 'Obteniendo metadatos...';
+      } else if (job.stage === 'resuming') {
+        statusBadge.textContent = 'Reanudando descarga parcial...';
       } else if (job.stage === 'optimizing') {
         statusBadge.textContent = 'Optimizando compatibilidad H.264/AAC (CPU limitado)...';
       } else {
@@ -621,7 +630,22 @@ function renderQueueInto(container, items, targetView) {
       cancelBtn.type = 'button';
       cancelBtn.className = 'btn sm danger';
       cancelBtn.textContent = 'Cancelar';
-      cancelBtn.addEventListener('click', () => api.abortDownload());
+      cancelBtn.addEventListener('click', async () => {
+        const res = await uiAlert({
+          title: 'Cancelar descarga',
+          text: `¿Cancelar "${job.title || job.url || 'descarga'}"?`,
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonText: 'Cancelar descarga',
+          cancelButtonText: 'Mantener'
+        });
+        if (!res.isConfirmed) return;
+        try {
+          await api.abortDownload(job.id);
+        } catch (error) {
+          uiAlert({ icon: 'error', title: 'No se pudo cancelar', text: error.message });
+        }
+      });
       actions.append(cancelBtn);
     }
     if ((job.status === 'error' || job.status === 'cancelled') && job.options) {
@@ -669,10 +693,12 @@ function buildJobOptions(options) {
     subLangs: options.subLangs || state.settings.subtitleLangs || 'es,en',
     subtitleFormat: options.subtitleFormat || state.settings.subtitleFormat || 'srt',
     compatibility: options.compatibility !== false,
+    resumeDownloads: state.settings.resumeDownloads !== false,
     sponsorBlock,
     cookiesFromBrowser:
       options.cookiesFromBrowser || state.settings.cookiesFromBrowser || 'none',
     browserProfile: options.browserProfile || state.settings.browserProfile || '',
+    cookiesFile: options.cookiesFile || state.settings.cookiesFile || '',
     verboseLogs: Boolean($('logs-verbose') && $('logs-verbose').checked),
     outputDir: state.settings.outputDir
   };
@@ -702,7 +728,7 @@ function enqueueJob(options) {
 }
 
 function retryJob(job) {
-  if (!job || state.queueBusy) {
+  if (!job || state.activeQueueJobs.has(job.id)) {
     return;
   }
   job.options = { ...(job.options || buildJobOptions(job)), url: job.url };
@@ -718,29 +744,53 @@ function retryJob(job) {
   pumpQueue();
 }
 
-async function pumpQueue() {
-  if (state.queueBusy) return;
-  const next = [...state.queue].reverse().find((j) => j.status === 'queued' && j.source === 'app');
-  if (!next) return;
-
-  state.queueBusy = true;
-  state.activeQueueJobId = next.id;
-  next.status = 'downloading';
-  next.stage = 'metadata';
-  renderQueues();
-
-  try {
-    const options = next.options && next.options.url ? next.options : buildJobOptions(next);
-    next.options = options;
-    await api.startDownload(options);
-  } catch (error) {
-    next.status = 'error';
-    next.error = error.message;
-    state.queueBusy = false;
-    state.activeQueueJobId = null;
+function pumpQueue() {
+  if (state.queuePaused) {
     renderQueues();
-    pumpQueue();
+    return;
   }
+  const limit = Math.max(1, Number(state.maxConcurrent) || 1);
+  while (state.activeQueueJobs.size < limit) {
+    const next = [...state.queue]
+      .reverse()
+      .find((j) => j.status === 'queued' && j.source === 'app');
+    if (!next) break;
+
+    next.status = 'downloading';
+    next.stage = 'metadata';
+    state.activeQueueJobs.add(next.id);
+    const options = {
+      ...(next.options && next.options.url ? next.options : buildJobOptions(next)),
+      jobId: next.id
+    };
+    next.options = options;
+    Promise.resolve(api.startDownload(options))
+      .catch((error) => {
+        next.status = 'error';
+        next.error = error.message;
+        state.activeQueueJobs.delete(next.id);
+        renderQueues();
+        pumpQueue();
+      });
+  }
+  renderQueues();
+}
+
+function toggleQueuePaused() {
+  state.queuePaused = !state.queuePaused;
+  if (!state.queuePaused) pumpQueue();
+  renderQueues();
+  uiToast(state.queuePaused ? 'Cola pausada.' : 'Cola reanudada.', 'info');
+}
+
+function jobFromDownloadEvent(payload) {
+  const jobId = payload && payload.jobId;
+  return (
+    state.queue.find((j) => j.id === jobId) ||
+    (!jobId
+      ? state.queue.find((j) => state.activeQueueJobs.has(j.id))
+      : null)
+  );
 }
 
 /* YouTube View */
@@ -1311,6 +1361,7 @@ async function saveSettingPatch(patch) {
     const updated = await api.updateSettings(patch);
     state.settings = updated;
     syncSettingsUi(updated);
+    if ('maxConcurrent' in patch) pumpQueue();
     uiToast('Ajuste guardado.');
   } catch (error) {
     uiAlert({ icon: 'error', title: 'Error al guardar', text: error.message });
@@ -1319,6 +1370,7 @@ async function saveSettingPatch(patch) {
 
 function syncSettingsUi(s) {
   state.settings = { ...s };
+  state.maxConcurrent = Math.min(3, Math.max(1, Number(s.maxConcurrent) || 1));
   $('set-theme').value = s.theme;
   $('set-outputDir').value = s.outputDir;
   $('set-format').value = s.format;
@@ -1328,10 +1380,14 @@ function syncSettingsUi(s) {
   $('set-sub-langs').value = s.subtitleLangs || 'es,en';
   $('set-sponsorblock').checked = Boolean(s.sponsorBlock);
   $('set-playlist').checked = Boolean(s.playlist);
+  $('set-resume').checked = s.resumeDownloads !== false;
+  $('set-skip-downloaded').checked = s.skipDownloaded !== false;
+  $('set-max-concurrent').value = String(state.maxConcurrent);
   $('logs-verbose').checked = Boolean(s.verboseLogs);
   $('set-notifications').checked = Boolean(s.notifications);
   $('set-cookies-browser').value = s.cookiesFromBrowser || 'none';
   $('set-cookies-profile').value = s.browserProfile || '';
+  $('set-cookies-file').value = s.cookiesFile || '';
   $('set-monitor-channels').checked = Boolean(s.monitorChannels);
   $('set-monitor-hours').value = String(s.channelMonitorHours || 6);
   $('set-update-check').checked = Boolean(s.updateCheck);
@@ -1610,6 +1666,9 @@ $('yt-preview-close').addEventListener('click', () => $('yt-preview-panel').clas
 $('yt-clear-done').addEventListener('click', () => {
   state.queue = state.queue.filter((j) => j.status === 'queued' || j.status === 'downloading');
   renderQueues();
+});
+document.querySelectorAll('[data-queue-pause]').forEach((btn) => {
+  btn.addEventListener('click', toggleQueuePaused);
 });
 $('yt-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -2177,9 +2236,23 @@ $('set-subs').addEventListener('change', () => saveSettingPatch({ subtitles: $('
 $('set-sub-langs').addEventListener('change', () => saveSettingPatch({ subtitleLangs: $('set-sub-langs').value.trim() || 'es,en' }));
 $('set-sponsorblock').addEventListener('change', () => saveSettingPatch({ sponsorBlock: $('set-sponsorblock').checked }));
 $('set-playlist').addEventListener('change', () => saveSettingPatch({ playlist: $('set-playlist').checked }));
+$('set-resume').addEventListener('change', () => saveSettingPatch({ resumeDownloads: $('set-resume').checked }));
+$('set-skip-downloaded').addEventListener('change', () => saveSettingPatch({ skipDownloaded: $('set-skip-downloaded').checked }));
+$('set-max-concurrent').addEventListener('change', () => saveSettingPatch({ maxConcurrent: Number($('set-max-concurrent').value) }));
 $('set-notifications').addEventListener('change', () => saveSettingPatch({ notifications: $('set-notifications').checked }));
 $('set-cookies-browser').addEventListener('change', () => saveSettingPatch({ cookiesFromBrowser: $('set-cookies-browser').value }));
 $('set-cookies-profile').addEventListener('change', () => saveSettingPatch({ browserProfile: $('set-cookies-profile').value.trim() }));
+$('set-cookies-file-btn').addEventListener('click', async () => {
+  try {
+    const picked = await api.chooseCookiesFile();
+    if (picked) {
+      await saveSettingPatch({ cookiesFile: picked });
+    }
+  } catch (error) {
+    uiAlert({ icon: 'error', title: 'No se pudo elegir el archivo', text: error.message });
+  }
+});
+$('set-cookies-file-clear').addEventListener('click', () => saveSettingPatch({ cookiesFile: '' }));
 $('set-profile-save').addEventListener('click', saveCurrentPlatformProfile);
 $('set-monitor-channels').addEventListener('change', () => saveSettingPatch({ monitorChannels: $('set-monitor-channels').checked }));
 $('set-monitor-hours').addEventListener('change', () => saveSettingPatch({ channelMonitorHours: Number($('set-monitor-hours').value) }));
@@ -2360,9 +2433,9 @@ async function init() {
   if (!api) return;
 
   api.onDownloadProgress((p) => {
-    const job = state.queue.find((j) => j.id === state.activeQueueJobId);
+    const job = jobFromDownloadEvent(p);
     if (job) {
-      job.stage = p.percent >= 100 ? 'optimizing' : 'downloading';
+      job.stage = p.percent >= 100 ? 'optimizing' : job.stage === 'resuming' && p.percent === 0 ? 'resuming' : 'downloading';
       job.percent = p.percent;
       const bytes = parseSizeToBytes(p.size);
       if (bytes > 0) {
@@ -2380,11 +2453,15 @@ async function init() {
   api.onDownloadLog((entry) => {
     const msg = (entry && entry.message) || '';
     pushLog((entry && entry.level) || 'info', msg);
-    const job = state.queue.find((j) => j.id === state.activeQueueJobId);
+    const job = jobFromDownloadEvent(entry);
     if (job) {
       if (/^\[download\]\s+Destination:/i.test(msg) && job.currentStreamBytes > 0) {
         job.accumulatedBytes = (job.accumulatedBytes || 0) + job.currentStreamBytes;
         job.currentStreamBytes = 0;
+      }
+      if (/resum(?:ing|e) download/i.test(msg)) {
+        job.stage = 'resuming';
+        renderQueues();
       }
       if (/^\[(?:Merger|VideoConvertor|ExtractAudio|ffmpeg)\]/i.test(msg)) {
         job.stage = 'optimizing';
@@ -2393,7 +2470,8 @@ async function init() {
     }
   });
   api.onDownloadDone(async (result) => {
-    const job = state.queue.find((j) => j.id === state.activeQueueJobId);
+    const job = jobFromDownloadEvent(result);
+    const jobId = (result && result.jobId) || (job && job.id);
     const files = Array.isArray(result.files) ? result.files : [];
     const totalBytes = Number(result.totalBytes) || 0;
     if (job) {
@@ -2418,21 +2496,20 @@ async function init() {
       }
     }
     pushLog('success', `Descarga completada (${files.length} archivo(s)).`);
-    state.queueBusy = false;
-    state.activeQueueJobId = null;
+    if (jobId) state.activeQueueJobs.delete(jobId);
     renderQueues();
     pumpQueue();
   });
   api.onDownloadError((payload) => {
     const msg = (payload && payload.message) || 'Error desconocido';
-    const job = state.queue.find((j) => j.id === state.activeQueueJobId);
+    const job = jobFromDownloadEvent(payload);
+    const jobId = (payload && payload.jobId) || (job && job.id);
     if (job) {
       job.status = /cancel/i.test(msg) ? 'cancelled' : 'error';
       job.error = msg;
     }
     pushLog('error', msg);
-    state.queueBusy = false;
-    state.activeQueueJobId = null;
+    if (jobId) state.activeQueueJobs.delete(jobId);
     renderQueues();
     pumpQueue();
   });
@@ -2576,6 +2653,7 @@ async function init() {
     loadDependencies();
     renderSavedChannels();
     renderQueues();
+    pumpQueue();
     pushLog('info', `Tools Download v${info.version} iniciado.`);
   } catch (error) {
     pushLog('error', `Error al inicializar: ${error.message}`);

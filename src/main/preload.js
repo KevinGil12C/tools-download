@@ -78,13 +78,14 @@ const api = {
   downloadSubtitles: (options) =>
     ipcRenderer.invoke('subtitles:download', options),
   openSubtitleFile: () => ipcRenderer.invoke('dialog:open-subtitle'),
+  chooseCookiesFile: () => ipcRenderer.invoke('dialog:choose-cookies'),
   saveSubtitleFile: (payload) =>
     ipcRenderer.invoke('subtitles:save-file', payload),
   saveMetadataExport: (payload) => ipcRenderer.invoke('export:save', payload),
   getDependencyVersions: () => ipcRenderer.invoke('deps:versions'),
   updateYtDlp: () => ipcRenderer.invoke('deps:update-ytdlp'),
   startDownload: (options) => ipcRenderer.invoke('download:start', options),
-  abortDownload: () => ipcRenderer.invoke('download:abort'),
+  abortDownload: (jobId) => ipcRenderer.invoke('download:abort', jobId),
   onDownloadProgress: (listener) =>
     subscribe(DOWNLOAD_CHANNELS.progress, listener),
   onDownloadCommand: (listener) =>

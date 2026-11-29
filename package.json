@@ -1,6 +1,6 @@
 {
   "name": "tools-download",
-  "version": "1.0.0",
+  "version": "1.1.2",
   "description": "Descargador de video y audio híbrido (GUI + CLI) para Windows, portable y con instalador NSIS.",
   "main": "src/main/main.js",
   "private": true,
@@ -36,11 +36,10 @@
     "dev": "electron .",
     "fetch:bin": "node scripts/fetch-binaries.js",
     "assets": "node scripts/generate-assets.js",
-    "license:html": "node scripts/generate-license-html.js",
-    "build:dir": "npm run license:html && npm run fetch:bin && electron-builder --win --dir",
-    "build:portable": "npm run license:html && npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win portable",
-    "build:installer": "npm run license:html && npm run fetch:bin && electron-builder --win nsis",
-    "build:win": "npm run license:html && npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win"
+    "build:dir": "npm run fetch:bin && electron-builder --win --dir",
+    "build:portable": "npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win portable",
+    "build:installer": "npm run fetch:bin && electron-builder --win nsis",
+    "build:win": "npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win"
   },
   "dependencies": {
     "electron-store": "^8.2.0"
@@ -110,7 +109,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Tools Download",
-      "license": "build/license.html",
+      "license": "build/license.txt",
       "include": "build/installer.nsh",
       "installerIcon": "img/icon.ico",
       "uninstallerIcon": "img/icon.ico",

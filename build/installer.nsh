@@ -127,14 +127,14 @@ FunctionEnd
   !insertmacro toolsDownloadRunPathManager add
   WriteRegStr HKCU "Software\ToolsDownload" "InstallDir" "$INSTDIR"
   DetailPrint "Copiando los Términos y Condiciones en la carpeta de instalación..."
-  File "/oname=$INSTDIR\Terminos y Condiciones.html" "${BUILD_RESOURCES_DIR}\license.html"
+  File "/oname=$INSTDIR\Terminos y Condiciones.txt" "${BUILD_RESOURCES_DIR}\license.txt"
 !macroend
 
 !macro customUnInstall
   DetailPrint "Quitando tools-download del PATH del usuario..."
   !insertmacro toolsDownloadRunPathManager remove
   DeleteRegKey HKCU "Software\ToolsDownload"
-  Delete "$INSTDIR\Terminos y Condiciones.html"
+  Delete "$INSTDIR\Terminos y Condiciones.txt"
   !insertmacro toolsDownloadRunFinishOption remove-start
 !macroend
 
@@ -143,8 +143,19 @@ FunctionEnd
   !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ToolsDownloadFinishLeave
   !insertmacro MUI_PAGE_FINISH
 
+  !ifdef MUI_PAGE_CUSTOMFUNCTION_SHOW
+    !undef MUI_PAGE_CUSTOMFUNCTION_SHOW
+  !endif
+  !ifdef MUI_PAGE_CUSTOMFUNCTION_LEAVE
+    !undef MUI_PAGE_CUSTOMFUNCTION_LEAVE
+  !endif
+  !ifdef MUI_LICENSEPAGE_CHECKBOX
+    !undef MUI_LICENSEPAGE_CHECKBOX
+  !endif
+  !ifdef MUI_LICENSEPAGE_CHECKBOX_TEXT
+    !undef MUI_LICENSEPAGE_CHECKBOX_TEXT
+  !endif
   !define MUI_PAGE_CUSTOMFUNCTION_PRE ToolsDownloadTermsPre
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW LicenseShow
   !define MUI_LICENSEPAGE_TEXT_TOP "Términos y Condiciones de Tools Download. Desplázate para leer el documento completo."
   !define MUI_LICENSEPAGE_TEXT_BOTTOM "Puedes cerrar esta ventana cuando termines de leer."
   !define MUI_LICENSEPAGE_BUTTON "Cerrar"

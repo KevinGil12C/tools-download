@@ -76,7 +76,7 @@ if (!cliMode && !hasSingleInstanceLock) {
 
 let mainWindow = null;
 let splashWindow = null;
-let activeDownload = null;
+const activeDownloads = new Map();
 let activeProcess = null;
 let cliDownload = null;
 let localBridge = null;
@@ -84,6 +84,27 @@ let channelMonitorTimer = null;
 let channelMonitorStartTimer = null;
 let channelMonitorRunning = false;
 let updateCheckTimer = null;
+
+function applyDownloadDefaults(options = {}) {
+  const merged = { ...options };
+  const settings = getSettings();
+  if (merged.resumeDownloads === undefined) {
+    merged.resumeDownloads = settings.resumeDownloads !== false;
+  }
+  if (merged.downloadArchive == null && settings.skipDownloaded !== false) {
+    merged.downloadArchive = path.join(app.getPath('userData'), 'download-archive.txt');
+  }
+  if (merged.cookiesFile === undefined) {
+    merged.cookiesFile = settings.cookiesFile || '';
+  }
+  if (merged.cookiesFromBrowser === undefined) {
+    merged.cookiesFromBrowser = settings.cookiesFromBrowser || 'none';
+  }
+  if (merged.browserProfile === undefined) {
+    merged.browserProfile = settings.browserProfile || '';
+  }
+  return merged;
+}
 
 app.setAppUserModelId(APP_ID);
 
@@ -745,31 +766,30 @@ function registerIpc(downloadsDir) {
   });
 
   ipcMain.handle('download:start', (event, overrides) => {
-    if (activeDownload && !activeDownload.isSettled) {
-      throw new Error('Ya hay una descarga en curso.');
-    }
-
-    const options = { ...getSettings(), ...(overrides || {}) };
+    const input = overrides || {};
+    const jobId = String(input.jobId || `td-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    const options = applyDownloadDefaults({ ...getSettings(), ...input, jobId });
     const download = createDownload(options);
-    activeDownload = download;
+    activeDownloads.set(jobId, download);
 
     download.on('progress', (progress) => {
-      sendToRenderer(event.sender, 'download:progress', progress);
+      sendToRenderer(event.sender, 'download:progress', { ...progress, jobId });
     });
     download.on('command', (entry) => {
-      sendToRenderer(event.sender, 'download:command', entry);
+      sendToRenderer(event.sender, 'download:command', { ...entry, jobId });
     });
     download.on('log', (entry) => {
-      sendToRenderer(event.sender, 'download:log', entry);
+      sendToRenderer(event.sender, 'download:log', { ...entry, jobId });
     });
     download.on('done', (result) => {
-      sendToRenderer(event.sender, 'download:done', result);
+      sendToRenderer(event.sender, 'download:done', { ...result, jobId });
       const name = (result.files && result.files[0] && path.basename(result.files[0])) || 'descarga';
       notifyUser('Descarga completada', name);
     });
     download.on('error', (error) => {
       sendToRenderer(event.sender, 'download:error', {
-        message: error.message
+        message: error.message,
+        jobId
       });
       if (!/cancel/i.test(error.message)) {
         notifyUser('Descarga fallida', error.message);
@@ -777,19 +797,22 @@ function registerIpc(downloadsDir) {
     });
 
     download.start().catch(() => {}).finally(() => {
-      if (activeDownload === download) {
-        activeDownload = null;
-      }
+      activeDownloads.delete(jobId);
     });
 
-    return { started: true };
+    return { started: true, jobId };
   });
 
-  ipcMain.handle('download:abort', () => {
-    if (!activeDownload || activeDownload.isSettled) {
-      return false;
+  ipcMain.handle('download:abort', (_event, jobId) => {
+    if (jobId) {
+      const download = activeDownloads.get(String(jobId));
+      if (!download || download.isSettled) return false;
+      return download.abort();
     }
-    return activeDownload.abort();
+    for (const download of activeDownloads.values()) {
+      if (!download.isSettled) return download.abort();
+    }
+    return false;
   });
 
   ipcMain.handle('bridge:status', () =>
@@ -841,6 +864,24 @@ function registerIpc(downloadsDir) {
     openedSubtitlePaths.add(comparablePath(filePath));
     const content = await fs.promises.readFile(filePath, 'utf8');
     return { filePath, content };
+  });
+
+  ipcMain.handle('dialog:choose-cookies', async (event) => {
+    const owner = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    const settings = getSettings();
+    const result = await dialog.showOpenDialog(owner, {
+      title: 'Seleccionar archivo de cookies',
+      defaultPath: settings.cookiesFile || settings.outputDir || downloadsDir,
+      properties: ['openFile'],
+      filters: [
+        { name: 'Cookies Netscape', extensions: ['txt', 'cookies'] },
+        { name: 'Todos los archivos', extensions: ['*'] }
+      ]
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    return result.filePaths[0];
   });
 
   ipcMain.handle('subtitles:save-file', async (event, payload) => {
@@ -1183,7 +1224,7 @@ async function startGui() {
     appInfo: { name: APP_NAME, version: APP_VERSION },
     token: getBridgeToken(),
     getSettings,
-    createDownload,
+    createDownload: (options) => createDownload(applyDownloadDefaults(options)),
     onJobEvent: ({ event, job }) => {
       if (event === 'done' && job && Array.isArray(job.files)) {
         const lower = String(job.url || '').toLowerCase();
@@ -1282,8 +1323,10 @@ if (hasSingleInstanceLock) {
       clearTimeout(updateCheckTimer);
       updateCheckTimer = null;
     }
-    if (activeDownload && !activeDownload.isSettled) {
-      activeDownload.abort();
+    for (const download of activeDownloads.values()) {
+      if (!download.isSettled) {
+        download.abort();
+      }
     }
     if (activeProcess && !activeProcess.isSettled) {
       activeProcess.abort();
