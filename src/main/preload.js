@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const DOWNLOAD_CHANNELS = {
   progress: 'download:progress',
@@ -28,11 +28,22 @@ function subscribe(channel, listener) {
 }
 
 const api = {
+  getPathForFile: (file) => {
+    if (!webUtils || typeof webUtils.getPathForFile !== 'function') {
+      return '';
+    }
+    try {
+      return webUtils.getPathForFile(file) || '';
+    } catch (_error) {
+      return '';
+    }
+  },
   getAppInfo: () => ipcRenderer.invoke('app:info'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   writeClipboard: (text) => ipcRenderer.invoke('clipboard:write', text),
   openExtensionDir: () => ipcRenderer.invoke('app:open-extension-dir'),
+  getExtensionDir: () => ipcRenderer.invoke('app:get-extension-dir'),
   readLicense: () => ipcRenderer.invoke('app:read-license'),
   setTitlebarTheme: (theme) =>
     ipcRenderer.invoke('app:set-titlebar-theme', theme),
@@ -43,15 +54,25 @@ const api = {
   getLibrary: () => ipcRenderer.invoke('library:get'),
   addLibraryItem: (item) => ipcRenderer.invoke('library:add', item),
   removeLibraryItem: (id) => ipcRenderer.invoke('library:remove', id),
+  exportLibrary: () => ipcRenderer.invoke('library:export'),
+  importLibrary: () => ipcRenderer.invoke('library:import'),
+  getQueue: () => ipcRenderer.invoke('queue:get'),
+  saveQueue: (items) => ipcRenderer.invoke('queue:save', items),
   getChannels: () => ipcRenderer.invoke('channels:get'),
   saveChannels: (channels) => ipcRenderer.invoke('channels:save', channels),
+  checkChannelMonitor: () => ipcRenderer.invoke('monitor:check'),
+  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
+  onMonitorNewVideo: (listener) => subscribe('monitor:newvideo', listener),
+  onUpdatesAvailable: (listener) => subscribe('updates:available', listener),
   chooseOutputDirectory: () => ipcRenderer.invoke('dialog:choose-output'),
   openOutputDirectory: (folder) => ipcRenderer.invoke('app:open-output', folder),
   fileExists: (filePath) => ipcRenderer.invoke('app:file-exists', filePath),
   openFile: (filePath) => ipcRenderer.invoke('app:open-file', filePath),
   showInFolder: (filePath) => ipcRenderer.invoke('app:show-in-folder', filePath),
   getBridgeStatus: () => ipcRenderer.invoke('bridge:status'),
+  getBridgeToken: () => ipcRenderer.invoke('bridge:token'),
   inspectMedia: (options) => ipcRenderer.invoke('media:inspect', options),
+  getAvailableQualities: (options) => ipcRenderer.invoke('media:qualities', options),
   listMedia: (options) => ipcRenderer.invoke('media:list', options),
   searchMedia: (options) => ipcRenderer.invoke('media:search', options),
   downloadSubtitles: (options) =>

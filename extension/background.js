@@ -23,13 +23,26 @@ async function sendDownload(payload) {
     return { ok: false, error: 'La pestaña no tiene una URL valida.' };
   }
 
+  const prefs = await chrome.storage.sync.get({ token: '' });
+  const token = typeof prefs.token === 'string' ? prefs.token.trim() : '';
+  if (!token) {
+    return {
+      ok: false,
+      error:
+        'Falta el token del puente. Copialo desde Ajustes > Extensión Navegador.'
+    };
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetch(`${BRIDGE_URL}/download`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Token': token
+      },
       body: JSON.stringify({
         url,
         format: payload.format || 'mp4',

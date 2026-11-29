@@ -8,11 +8,28 @@ const DEFAULT_PORT = 48921;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_CONCURRENT = 1;
 const MAX_LOG_LINES = 50;
+const MAX_JOBS = 200;
+const JOB_TTL_MS = 24 * 60 * 60 * 1000;
+const ALLOWED_ORIGIN_PREFIXES = ['chrome-extension://', 'moz-extension://'];
 
-function setCors(res) {
+function isAllowedOrigin(origin) {
+  if (!origin) {
+    return true;
+  }
+  if (origin === 'null') {
+    return true;
+  }
+  return ALLOWED_ORIGIN_PREFIXES.some((prefix) => origin.startsWith(prefix));
+}
+
+function setCors(_req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, X-Bridge-Token'
+  );
+  res.setHeader('Access-Control-Max-Age', '600');
 }
 
 function sendJson(res, status, payload) {
@@ -25,22 +42,25 @@ function sendJson(res, status, payload) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let data = '';
+    const chunks = [];
+    let total = 0;
     let tooLarge = false;
     req.on('data', (chunk) => {
       if (tooLarge) {
         return;
       }
-      data += chunk.toString('utf8');
-      if (Buffer.byteLength(data) > MAX_BODY_BYTES) {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
         tooLarge = true;
         reject(new Error('Cuerpo de solicitud demasiado grande.'));
         req.destroy();
+        return;
       }
+      chunks.push(chunk);
     });
     req.on('end', () => {
       if (!tooLarge) {
-        resolve(data);
+        resolve(Buffer.concat(chunks).toString('utf8'));
       }
     });
     req.on('error', reject);
@@ -57,6 +77,7 @@ function createLocalBridge(options = {}) {
   const getSettings =
     typeof options.getSettings === 'function' ? options.getSettings : () => ({});
   const createDownload = options.createDownload;
+  const token = typeof options.token === 'string' ? options.token.trim() : '';
   const onJobEvent =
     typeof options.onJobEvent === 'function' ? options.onJobEvent : null;
 
@@ -88,21 +109,65 @@ function createLocalBridge(options = {}) {
     error: null
   };
 
+  function tokenMatches(req) {
+    if (!token) {
+      return true;
+    }
+    const provided = req.headers['x-bridge-token'];
+    if (typeof provided !== 'string') {
+      return false;
+    }
+    const expectedBuffer = Buffer.from(token, 'utf8');
+    const providedBuffer = Buffer.from(provided, 'utf8');
+    return (
+      expectedBuffer.length === providedBuffer.length &&
+      crypto.timingSafeEqual(expectedBuffer, providedBuffer)
+    );
+  }
+
+  function pruneJobs() {
+    const now = Date.now();
+    for (const [id, job] of jobs) {
+      if (!job.completedAt) {
+        continue;
+      }
+      const settled = ['completed', 'error', 'cancelled'].includes(job.status);
+      if (settled && now - Date.parse(job.completedAt) > JOB_TTL_MS) {
+        jobs.delete(id);
+      }
+    }
+    if (jobs.size <= MAX_JOBS) {
+      return;
+    }
+    const settledJobs = [...jobs.values()]
+      .filter((job) =>
+        ['completed', 'error', 'cancelled'].includes(job.status)
+      )
+      .sort((a, b) => String(a.completedAt).localeCompare(String(b.completedAt)));
+    while (jobs.size > MAX_JOBS && settledJobs.length > 0) {
+      const oldest = settledJobs.shift();
+      jobs.delete(oldest.id);
+    }
+  }
+
   function getInfo() {
     return {
       ...startInfo,
       active: activeCount,
       queued: queue.length,
-      jobs: jobs.size
+      jobs: jobs.size,
+      authRequired: Boolean(token)
     };
   }
 
   function publicJob(job) {
+    const safeOptions = { ...job.options };
+    delete safeOptions.outputDir;
     return {
       id: job.id,
       status: job.status,
       url: job.options.url,
-      options: { ...job.options },
+      options: safeOptions,
       progress: { ...job.progress },
       files: [...job.files],
       log: [...job.log],
@@ -191,6 +256,7 @@ function createLocalBridge(options = {}) {
   }
 
   function enqueue(input) {
+    pruneJobs();
     const settings = getSettings() || {};
     const download = createDownload({ ...settings, ...(input || {}) });
     const id = crypto.randomUUID();
@@ -227,6 +293,9 @@ function createLocalBridge(options = {}) {
       queue.splice(queuedIndex, 1);
       job.completedAt = nowIso();
       setStatus(job, 'cancelled');
+      if (job.download && typeof job.download.fail === 'function') {
+        job.download.fail(new Error('Descarga cancelada por el usuario.'));
+      }
       return true;
     }
 
@@ -237,13 +306,19 @@ function createLocalBridge(options = {}) {
   }
 
   async function handleRequest(req, res) {
-    setCors(res);
+    setCors(req, res);
 
     let url;
     try {
       url = new URL(req.url, `http://${HOST}:${port}`);
     } catch (_error) {
       sendJson(res, 400, { ok: false, error: 'URL invalida.' });
+      return;
+    }
+
+    const origin = req.headers.origin;
+    if (origin && !isAllowedOrigin(origin)) {
+      sendJson(res, 403, { ok: false, error: 'Origen no permitido.' });
       return;
     }
 
@@ -262,9 +337,15 @@ function createLocalBridge(options = {}) {
         name: appInfo.name || 'Tools Download',
         version: appInfo.version || '0.0.0',
         bridge: { host: HOST, port },
-        active: activeCount,
-        queued: queue.length,
-        jobs: jobs.size
+        authRequired: Boolean(token)
+      });
+      return;
+    }
+
+    if (!tokenMatches(req)) {
+      sendJson(res, 401, {
+        ok: false,
+        error: 'Token del puente invalido o ausente.'
       });
       return;
     }
@@ -372,7 +453,12 @@ function createLocalBridge(options = {}) {
     return new Promise((resolve) => {
       for (const job of jobs.values()) {
         if (job.download && !job.download.isSettled) {
-          job.download.abort();
+          if (job.status === 'queued' && typeof job.download.fail === 'function') {
+            setStatus(job, 'cancelled');
+            job.download.fail(new Error('Descarga cancelada por el usuario.'));
+          } else {
+            job.download.abort();
+          }
         } else if (job.status === 'queued') {
           setStatus(job, 'cancelled');
         }

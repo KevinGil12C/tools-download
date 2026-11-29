@@ -36,10 +36,11 @@
     "dev": "electron .",
     "fetch:bin": "node scripts/fetch-binaries.js",
     "assets": "node scripts/generate-assets.js",
-    "build:dir": "npm run fetch:bin && electron-builder --win --dir",
-    "build:portable": "npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win portable",
-    "build:installer": "npm run fetch:bin && electron-builder --win nsis",
-    "build:win": "npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win"
+    "license:html": "node scripts/generate-license-html.js",
+    "build:dir": "npm run license:html && npm run fetch:bin && electron-builder --win --dir",
+    "build:portable": "npm run license:html && npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win portable",
+    "build:installer": "npm run license:html && npm run fetch:bin && electron-builder --win nsis",
+    "build:win": "npm run license:html && npm run fetch:bin && node scripts/patch-portable-nsis.js && electron-builder --win"
   },
   "dependencies": {
     "electron-store": "^8.2.0"
@@ -72,6 +73,10 @@
         "filter": [
           "*.exe"
         ]
+      },
+      {
+        "from": "extension",
+        "to": "extension"
       }
     ],
     "win": {
@@ -105,7 +110,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Tools Download",
-      "license": "build/license.txt",
+      "license": "build/license.html",
       "include": "build/installer.nsh",
       "installerIcon": "img/icon.ico",
       "uninstallerIcon": "img/icon.ico",

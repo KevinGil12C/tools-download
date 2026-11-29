@@ -1,21 +1,29 @@
 'use strict';
 
+const crypto = require('crypto');
 const path = require('path');
 const {
   THEMES,
   FORMATS,
   QUALITIES,
+  AUDIO_QUALITIES,
+  DEFAULT_AUDIO_QUALITY,
   SUBTITLE_FORMATS,
+  COOKIE_BROWSERS,
+  PLATFORM_KEYS,
   DEFAULT_FORMAT,
   DEFAULT_QUALITY,
   DEFAULT_SUBTITLE_FORMAT,
-  DEFAULT_SUBTITLE_LANGS
+  DEFAULT_SUBTITLE_LANGS,
+  DEFAULT_COOKIE_BROWSER,
+  DEFAULT_PLATFORM_PROFILES
 } = require('./constants');
 
 const BASE_DEFAULTS = {
   theme: 'system',
   format: DEFAULT_FORMAT,
   quality: DEFAULT_QUALITY,
+  audioQuality: DEFAULT_AUDIO_QUALITY,
   outputDir: '',
   playlist: false,
   compatibility: true,
@@ -23,13 +31,22 @@ const BASE_DEFAULTS = {
   subtitleLangs: DEFAULT_SUBTITLE_LANGS,
   subtitleFormat: DEFAULT_SUBTITLE_FORMAT,
   sponsorBlock: false,
-  verboseLogs: false
+  verboseLogs: false,
+  notifications: true,
+  cookiesFromBrowser: DEFAULT_COOKIE_BROWSER,
+  browserProfile: '',
+  platformProfiles: DEFAULT_PLATFORM_PROFILES,
+  monitorChannels: false,
+  channelMonitorHours: 6,
+  updateCheck: true,
+  lastUpdateCheck: ''
 };
 
 const EDITABLE_KEYS = [
   'theme',
   'format',
   'quality',
+  'audioQuality',
   'outputDir',
   'playlist',
   'compatibility',
@@ -37,7 +54,14 @@ const EDITABLE_KEYS = [
   'subtitleLangs',
   'subtitleFormat',
   'sponsorBlock',
-  'verboseLogs'
+  'verboseLogs',
+  'notifications',
+  'cookiesFromBrowser',
+  'browserProfile',
+  'platformProfiles',
+  'monitorChannels',
+  'channelMonitorHours',
+  'updateCheck'
 ];
 
 let store = null;
@@ -57,10 +81,55 @@ function cleanPath(value) {
   return cleaned;
 }
 
+function cleanBrowserProfile(value) {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+}
+
+function normalizeCookiesFromBrowser(value) {
+  const cleaned = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return COOKIE_BROWSERS.includes(cleaned) ? cleaned : DEFAULT_COOKIE_BROWSER;
+}
+
+function normalizePlatformProfiles(input) {
+  const result = {};
+  for (const key of PLATFORM_KEYS) {
+    result[key] = { ...DEFAULT_PLATFORM_PROFILES[key] };
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return result;
+  }
+  for (const key of PLATFORM_KEYS) {
+    const value = input[key];
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      continue;
+    }
+    const target = result[key];
+    const format = typeof value.format === 'string' ? value.format.trim().toLowerCase() : '';
+    const quality = typeof value.quality === 'string' ? value.quality.trim().toLowerCase() : '';
+    if (FORMATS.includes(format)) target.format = format;
+    if (QUALITIES.includes(quality)) target.quality = quality;
+    const audioQuality =
+      typeof value.audioQuality === 'string'
+        ? value.audioQuality.trim().toUpperCase()
+        : '';
+    if (AUDIO_QUALITIES.includes(audioQuality)) target.audioQuality = audioQuality;
+    if (typeof value.compatibility === 'boolean') target.compatibility = value.compatibility;
+    if (typeof value.subs === 'boolean') target.subs = value.subs;
+    if (typeof value.subLangs === 'string' && value.subLangs.trim()) {
+      target.subLangs = value.subLangs.trim().slice(0, 80);
+    }
+  }
+  return result;
+}
+
 function buildDefaults(downloadsDir) {
   return {
     ...BASE_DEFAULTS,
-    outputDir: cleanPath(downloadsDir)
+    outputDir: cleanPath(downloadsDir),
+    platformProfiles: normalizePlatformProfiles(null)
   };
 }
 
@@ -85,6 +154,14 @@ function normalizeSettings(input, base = BASE_DEFAULTS) {
       : '';
   if (QUALITIES.includes(quality)) {
     result.quality = quality;
+  }
+
+  const audioQuality =
+    typeof source.audioQuality === 'string'
+      ? source.audioQuality.trim().toUpperCase()
+      : '';
+  if (AUDIO_QUALITIES.includes(audioQuality)) {
+    result.audioQuality = audioQuality;
   }
 
   const outputDir = cleanPath(source.outputDir);
@@ -124,6 +201,41 @@ function normalizeSettings(input, base = BASE_DEFAULTS) {
     result.verboseLogs = source.verboseLogs;
   }
 
+  if (typeof source.notifications === 'boolean') {
+    result.notifications = source.notifications;
+  }
+
+  result.cookiesFromBrowser = normalizeCookiesFromBrowser(
+    source.cookiesFromBrowser === undefined
+      ? fallback.cookiesFromBrowser
+      : source.cookiesFromBrowser
+  );
+  result.browserProfile = cleanBrowserProfile(
+    source.browserProfile === undefined ? fallback.browserProfile : source.browserProfile
+  );
+  result.platformProfiles = normalizePlatformProfiles(
+    source.platformProfiles === undefined
+      ? fallback.platformProfiles
+      : source.platformProfiles
+  );
+
+  if (typeof source.monitorChannels === 'boolean') {
+    result.monitorChannels = source.monitorChannels;
+  }
+
+  const monitorHours = Number(source.channelMonitorHours);
+  if (Number.isInteger(monitorHours) && monitorHours >= 1 && monitorHours <= 168) {
+    result.channelMonitorHours = monitorHours;
+  }
+
+  if (typeof source.updateCheck === 'boolean') {
+    result.updateCheck = source.updateCheck;
+  }
+
+  if (typeof source.lastUpdateCheck === 'string') {
+    result.lastUpdateCheck = source.lastUpdateCheck;
+  }
+
   return result;
 }
 
@@ -135,6 +247,33 @@ function pickEditable(partial) {
     }
   }
   return picked;
+}
+
+function validateProfileValue(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`El perfil ${label} debe ser un objeto.`);
+  }
+  if ('format' in value && !FORMATS.includes(String(value.format).trim().toLowerCase())) {
+    throw new Error(`Formato invalido en el perfil ${label}.`);
+  }
+  if ('quality' in value && !QUALITIES.includes(String(value.quality).trim().toLowerCase())) {
+    throw new Error(`Calidad invalida en el perfil ${label}.`);
+  }
+  if (
+    'audioQuality' in value &&
+    !AUDIO_QUALITIES.includes(String(value.audioQuality).trim().toUpperCase())
+  ) {
+    throw new Error(`Calidad de audio invalida en el perfil ${label}.`);
+  }
+  if ('compatibility' in value && typeof value.compatibility !== 'boolean') {
+    throw new Error(`Compatibilidad invalida en el perfil ${label}.`);
+  }
+  if ('subs' in value && typeof value.subs !== 'boolean') {
+    throw new Error(`Subtitulos invalidos en el perfil ${label}.`);
+  }
+  if ('subLangs' in value && typeof value.subLangs !== 'string') {
+    throw new Error(`Idiomas de subtitulos invalidos en el perfil ${label}.`);
+  }
 }
 
 function validatePartial(partial) {
@@ -163,6 +302,16 @@ function validatePartial(partial) {
         : '';
     if (!QUALITIES.includes(value)) {
       throw new Error(`Calidad invalida. Usa: ${QUALITIES.join(', ')}.`);
+    }
+  }
+
+  if ('audioQuality' in partial) {
+    const value =
+      typeof partial.audioQuality === 'string'
+        ? partial.audioQuality.trim().toUpperCase()
+        : '';
+    if (!AUDIO_QUALITIES.includes(value)) {
+      throw new Error(`Calidad de audio invalida. Usa: ${AUDIO_QUALITIES.join(', ')}.`);
     }
   }
 
@@ -216,6 +365,59 @@ function validatePartial(partial) {
   if ('verboseLogs' in partial && typeof partial.verboseLogs !== 'boolean') {
     throw new Error('El valor de detalle de registros debe ser booleano.');
   }
+
+  if ('notifications' in partial && typeof partial.notifications !== 'boolean') {
+    throw new Error('El valor de notificaciones debe ser booleano.');
+  }
+
+  if ('cookiesFromBrowser' in partial) {
+    const value = normalizeCookiesFromBrowser(partial.cookiesFromBrowser);
+    if (!COOKIE_BROWSERS.includes(String(partial.cookiesFromBrowser).trim().toLowerCase())) {
+      throw new Error(
+        `Navegador de cookies invalido. Usa: ${COOKIE_BROWSERS.join(', ')}.`
+      );
+    }
+    if (!value) {
+      throw new Error('El navegador de cookies no puede estar vacio.');
+    }
+  }
+
+  if ('browserProfile' in partial) {
+    if (typeof partial.browserProfile !== 'string') {
+      throw new Error('El perfil del navegador debe ser una cadena.');
+    }
+    if (partial.browserProfile.length > 60) {
+      throw new Error('El perfil del navegador es demasiado largo.');
+    }
+  }
+
+  if ('platformProfiles' in partial) {
+    const value = partial.platformProfiles;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('Los perfiles por plataforma deben ser un objeto.');
+    }
+    for (const key of Object.keys(value)) {
+      if (!PLATFORM_KEYS.includes(key)) {
+        throw new Error(`Plataforma de perfil desconocida: ${key}.`);
+      }
+      validateProfileValue(value[key], key);
+    }
+  }
+
+  if ('monitorChannels' in partial && typeof partial.monitorChannels !== 'boolean') {
+    throw new Error('El monitor de canales debe ser booleano.');
+  }
+
+  if ('channelMonitorHours' in partial) {
+    const value = Number(partial.channelMonitorHours);
+    if (!Number.isInteger(value) || value < 1 || value > 168) {
+      throw new Error('El intervalo de monitorizacion debe estar entre 1 y 168 horas.');
+    }
+  }
+
+  if ('updateCheck' in partial && typeof partial.updateCheck !== 'boolean') {
+    throw new Error('La verificacion de actualizaciones debe ser booleana.');
+  }
 }
 
 function createStore(downloadsDir) {
@@ -226,8 +428,30 @@ function createStore(downloadsDir) {
   const Store = require('electron-store');
   defaults = buildDefaults(downloadsDir);
   store = new Store({ name: 'config', defaults });
+  const existingToken = store.get('bridgeToken');
   store.store = normalizeSettings(store.store, defaults);
+  if (typeof existingToken === 'string' && existingToken.length >= 32) {
+    store.set('bridgeToken', existingToken);
+  }
+  ensureBridgeToken();
   return store;
+}
+
+function ensureBridgeToken() {
+  if (!store) {
+    throw new Error('El almacen de ajustes no esta inicializado.');
+  }
+  const current = store.get('bridgeToken');
+  if (typeof current === 'string' && current.length >= 32) {
+    return current;
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  store.set('bridgeToken', token);
+  return token;
+}
+
+function getBridgeToken() {
+  return ensureBridgeToken();
 }
 
 function getSettings() {
@@ -248,8 +472,25 @@ function updateSettings(partial) {
     { ...current, ...pickEditable(partial) },
     defaults
   );
+  const token = store.get('bridgeToken');
   store.store = merged;
+  if (typeof token === 'string' && token.length >= 32) {
+    store.set('bridgeToken', token);
+  }
   return merged;
+}
+
+function setLastUpdateCheck(iso) {
+  if (!store) {
+    throw new Error('El almacen de ajustes no esta inicializado.');
+  }
+  const current = getSettings();
+  const token = store.get('bridgeToken');
+  store.store = { ...current, lastUpdateCheck: String(iso || '') };
+  if (typeof token === 'string' && token.length >= 32) {
+    store.set('bridgeToken', token);
+  }
+  return current.lastUpdateCheck;
 }
 
 let dataStore = null;
@@ -263,7 +504,9 @@ function ensureDataStore() {
     name: 'data',
     defaults: {
       library: [],
-      channels: []
+      channels: [],
+      queue: [],
+      seenVideos: []
     }
   });
   return dataStore;
@@ -302,6 +545,37 @@ function removeLibraryItem(id) {
   return saveLibrary(next);
 }
 
+function getQueue() {
+  const ds = ensureDataStore();
+  const items = ds.get('queue');
+  if (!Array.isArray(items)) {
+    return [];
+  }
+  return items
+    .filter((item) => item && typeof item === 'object' && item.url)
+    .map((item) => ({
+      ...item,
+      status: item.status === 'downloading' ? 'queued' : item.status,
+      stage: item.status === 'downloading' ? 'metadata' : item.stage || 'metadata',
+      percent: 0,
+      size: '',
+      speed: '',
+      eta: '',
+      error: '',
+      files: []
+    }))
+    .slice(0, 100);
+}
+
+function saveQueue(items) {
+  if (!Array.isArray(items)) {
+    throw new Error('La cola debe ser una lista.');
+  }
+  const ds = ensureDataStore();
+  ds.set('queue', items.slice(0, 100));
+  return items;
+}
+
 function getChannels() {
   const ds = ensureDataStore();
   const items = ds.get('channels');
@@ -317,18 +591,56 @@ function saveChannels(channels) {
   return channels;
 }
 
+function getSeenVideos() {
+  const ds = ensureDataStore();
+  const items = ds.get('seenVideos');
+  return Array.isArray(items) ? items : [];
+}
+
+function addSeenVideos(ids) {
+  if (!Array.isArray(ids)) {
+    throw new Error('Los videos vistos deben ser una lista.');
+  }
+  const ds = ensureDataStore();
+  const current = getSeenVideos();
+  const known = new Set(current);
+  for (const id of ids) {
+    if (typeof id === 'string' && id.trim()) {
+      known.add(id.trim());
+    }
+  }
+  const next = [...known].slice(-3000);
+  ds.set('seenVideos', next);
+  return next;
+}
+
+function isSeenVideo(id) {
+  if (!id) {
+    return false;
+  }
+  return getSeenVideos().includes(String(id));
+}
+
 module.exports = {
   BASE_DEFAULTS,
   EDITABLE_KEYS,
   buildDefaults,
   normalizeSettings,
   createStore,
+  ensureBridgeToken,
+  getBridgeToken,
   getSettings,
   updateSettings,
+  setLastUpdateCheck,
   getLibrary,
   saveLibrary,
   addLibraryItem,
   removeLibraryItem,
+  getQueue,
+  saveQueue,
   getChannels,
-  saveChannels
+  saveChannels,
+  getSeenVideos,
+  addSeenVideos,
+  isSeenVideo
 };

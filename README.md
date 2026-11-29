@@ -54,7 +54,7 @@
 
 ### Opción A — Instalador NSIS (recomendada)
 1. Descarga **`Tools-Download-Setup.exe`** desde [Releases](https://github.com/KevinGil12C/tools-download/releases).
-2. Acepta los **Términos y Condiciones (EULA)** y elige la carpeta de instalación.
+2. Acepta los **Términos y Condiciones (EULA)** y elige la carpeta de instalación. Si dejas marcada la opción final **Ver Términos y Condiciones al finalizar**, el documento se abre dentro del propio instalador, sin navegador.
 3. El instalador registra automáticamente el comando `tools-download` en el **`PATH` del usuario** (`HKCU\Environment\Path`) sin truncar entradas largas y refresca el entorno sin reiniciar Windows.
 
 Comprueba en una terminal nueva (CMD o PowerShell):
@@ -82,17 +82,42 @@ La interfaz de escritorio cuenta con **Splash Screen nativo**, barra de título 
 
 | Sección | Vista | Capacidades principales |
 | ------- | ----- | ----------------------- |
-| **Descargas** | **YouTube y Playlists** | Barra Omnibox (`Individual` / `Múltiple`), pegado en 1 clic, vista previa paginada de playlists (10 por página, hasta 200 ítems) con botón **Sí / No** por video, subtítulos, compatibilidad H.264 + AAC y cola en vivo con peso real acumulado. |
+| **Descargas** | **YouTube y Playlists** | Barra Omnibox (`Individual` / `Múltiple`), pegado en 1 clic, vista previa paginada de playlists (10 por página, hasta 200 ítems) con botón **Sí / No** por video, subtítulos (incluido **Solo subtítulos**), compatibilidad H.264 + AAC, **reintento** de fallidos/cancelados y cola en vivo persistente con peso real acumulado. |
 | **Descargas** | **Buscar Música** | Buscador estilo *aTube Catcher* en **YouTube** y **SoundCloud** sin API keys, con selector de calidad de **Audio (`MP3`/`M4A`)** y **Video (`4K`..`480p`)** en cada resultado y descarga en 1 clic. |
-| **Descargas** | **Descarga Universal** | Soporte para **+1,800 plataformas** (TikTok, Instagram, X/Twitter, Facebook, Twitch, Vimeo, SoundCloud, Reddit, etc.) en modo individual o múltiple en lote. |
-| **Descargas** | **Canales** | Consulta últimos videos con `--flat-playlist`, guarda suscripciones locales en `electron-store` y envía videos seleccionados en lote a la cola. |
+| **Descargas** | **Descarga Universal** | Soporte para **+1,800 plataformas** (TikTok, Instagram, X/Twitter, Facebook, Twitch, Vimeo, SoundCloud, Reddit, etc.) en modo individual o múltiple en lote, con **perfiles por plataforma** y cookies de navegador opcionales. |
+| **Descargas** | **Canales** | Consulta últimos videos con `--flat-playlist`, guarda suscripciones locales en `electron-store`, envía videos seleccionados en lote a la cola y detecta novedades con un **monitor automático** configurable. |
 | **Herramientas** | **Taller FFmpeg** | Estudio local con *Drag & Drop*, análisis técnico vía `ffprobe` y 5 presets: reparar video congelado (`H.264 + AAC + faststart`), recortar tramo inicio/fin, cambiar resolución (`1080p`/`720p`/`480p`), extraer **MP3 320 kbps** y comprimir (`CRF 24`). |
 | **Herramientas** | **Subtítulos** | Descarga dedicada de subtítulos desde URL y editor real en tabla de líneas de tiempo (`.srt`, `.vtt`, `.ass`) con exportación directa a `.SRT` y `.VTT`. |
 | **Herramientas** | **Exportar Datos** | Vista previa tabular de playlists o canales con selector de campos y exportación a **CSV UTF-8**, **JSON** o **Excel (`.xls`)**. |
-| **Gestión** | **Biblioteca** | Catálogo persistente con miniaturas, búsqueda instantánea, filtros por plataforma, verificación real en disco (`Disponible` vs `No encontrado`), reproducir, abrir carpeta y re-descargar. |
+| **Gestión** | **Biblioteca** | Catálogo persistente con miniaturas, búsqueda instantánea, filtros por plataforma, verificación real en disco (`Disponible` vs `No encontrado`), reproducir, abrir carpeta, re-descargar y **sincronización JSON** (exportar/importar). |
 | **Gestión** | **Registros** | Consola monoespaciada con filtros por nivel, switch para mostrar el comando exacto ejecutado (`yt-dlp`/`ffmpeg`), botón copiar por entrada y exportación `.log`. |
-| **Gestión** | **Ajustes** | Diseño dividido con General, Descarga y Códecs (SponsorBlock, subtítulos, anti-congelamiento), Dependencias (versiones + botón **Actualizar `yt-dlp`**) y Extensión Navegador. |
+| **Gestión** | **Ajustes** | Diseño dividido con General (notificaciones, cookies, perfiles, monitor y actualizaciones), Descarga y Códecs (SponsorBlock, subtítulos, anti-congelamiento), Dependencias (versiones + botón **Actualizar `yt-dlp`**) y Extensión Navegador. |
 | **Legal** | **Soporte y Legal** | Vista editorial completa (sin modales) con identidad oficial, Guía Rápida en 3 pilares (GUI, CLI con comandos copiables, Extensión), soporte `developer@kevscl.com` y visor buscable del EULA completo. |
+
+### Funciones de productividad
+
+- **Cola persistente:** los trabajos en espera, con error o cancelados se guardan localmente y se restauran al abrir la app. Los fallidos y cancelados muestran el botón **Reintentar**.
+- **Solo subtítulos:** el selector de subtítulos de YouTube y Descarga Universal incluye `Solo subtítulos (.srt)`, que omite el video con `--skip-download`.
+- **Perfiles por plataforma:** guarda una combinación de formato, calidad, calidad de audio, compatibilidad e idiomas de subtítulos por plataforma (YouTube, TikTok, Instagram, SoundCloud, Facebook y Otras) y aplícala automáticamente al pegar un enlace.
+- **Controles por tipo de medio:** al elegir **Vídeo** solo se muestran formatos de video y resolución; al elegir **Audio** solo se muestran `MP3`/`M4A` y el selector de bitrate (`320`/`256`/`192`/`128 kbps`). Aplica en **YouTube y Playlists** y en **Descarga Universal**.
+- **Compatibilidad con menor CPU:** la optimización H.264/AAC mantiene `libx264 -preset veryfast -crf 20` pero limita FFmpeg a **2 hilos** para no saturar todos los núcleos; el estado de la cola muestra `CPU limitado`.
+- **Cookies de navegador:** en **Ajustes > General** puedes elegir `none`, `chrome`, `edge`, `firefox`, `brave`, `opera`, `vivaldi`, `chromium`, `safari` o `librewolf` y un perfil opcional. Se pasa a `yt-dlp` como `--cookies-from-browser`; **actívalo solo si aceptas que la herramienta lea las cookies de ese navegador**. El valor por defecto es `none`.
+- **Monitor de canales:** activa el switch **Monitor de canales** en Ajustes y elige el intervalo (1, 3, 6, 12 o 24 h). La primera ejecución solo registra los videos conocidos para no avisar de todo el historial; después emite notificaciones del sistema y avisos en la GUI cuando aparecen videos nuevos.
+- **Notificaciones:** avisos del sistema al completar o fallar descargas, al terminar o fallar el Taller FFmpeg, cuando hay videos nuevos y cuando se publica una versión nueva.
+- **Biblioteca portátil:** **Exportar JSON** y **Importar JSON** en la vista Biblioteca sincronizan catálogo, canales y preferencias de formato/perfiles. La importación fusiona por `id` (elementos) y `url` (canales), sin duplicados.
+- **Actualizaciones:** **Buscar actualizaciones** consulta GitHub Releases y, si aún no hay release publicado (404), usa el manifiesto remoto `version.json`; si tampoco está disponible, reporta la versión instalada sin lanzar errores. Muestra la última versión y abre la página oficial si decides actualizar. La comprobación automática está activa por defecto, pero **nunca instala nada por sí sola**.
+- **Máxima calidad por video:** al pulsar **Vista previa** en YouTube, la app consulta los formatos reales del video y ajusta el selector a `Máxima disponible (X p)`, sin ofrecer resoluciones que el video no tiene.
+- **Limpieza de parciales:** al fallar o cancelar una descarga se eliminan los archivos `.part` / `.ytdl` generados por ese intento, sin tocar descargas anteriores.
+
+#### Atajos de teclado
+
+| Atajo | Acción |
+| ----- | ------ |
+| `Ctrl+K` | Enfocar la barra principal de la vista activa. |
+| `Ctrl+Enter` | Enviar el formulario o acción principal de la vista activa. |
+| `Ctrl+Shift+L` | Abrir Biblioteca. |
+| `Ctrl+Shift+S` | Abrir Ajustes. |
+| `Ctrl+Shift+E` | Abrir Registros. |
 
 ---
 
@@ -143,22 +168,27 @@ tools-download --url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" --export-json
 
 ## Extensión de Navegador (Manifest V3)
 
-Con la GUI abierta, **Tools Download** expone un puente HTTP local exclusivamente en **`http://127.0.0.1:48921`** (solo *loopback*, nunca `0.0.0.0`) con encabezados CORS y respuesta `OPTIONS 204`. Las descargas enviadas desde la extensión aparecen **en tiempo real en la cola de la app** y se guardan automáticamente en la **Biblioteca**.
+Con la GUI abierta, **Tools Download** expone un puente HTTP local exclusivamente en **`http://127.0.0.1:48921`** (solo *loopback*, nunca `0.0.0.0`) con respuesta `OPTIONS 204`, `Access-Control-Allow-Origin: *` y autenticación obligatoria mediante token; los orígenes de páginas web se rechazan con `403` y solo se aceptan orígenes de extensión (`chrome-extension://`, `moz-extension://` y `null`). Las descargas enviadas desde la extensión aparecen **en tiempo real en la cola de la app** y se guardan automáticamente en la **Biblioteca**.
 
 ### Instalación desempaquetada (Chrome / Edge / Brave)
 1. Abre `chrome://extensions` o `edge://extensions` y activa el **Modo de desarrollador**.
 2. Pulsa **Cargar descomprimida** y selecciona la carpeta [`extension/`](./extension).
-3. Con Tools Download abierto, haz clic en el icono de la extensión en cualquier página de video y pulsa **Descargar con la app**.
+3. En la app ve a **Ajustes > Extensión Navegador**, pulsa **Copiar token** y pégalo en el popup de la extensión. En ese mismo panel se muestra la **ruta resuelta de `extension/`** y su origen (`instalación`, `portable`, `recursos` o `desarrollo`); **Abrir carpeta `extension/`** usa siempre esa ruta, priorizando la carpeta de la instalación cuando existe.
+4. Con Tools Download abierto, haz clic en el icono de la extensión en cualquier página de video y pulsa **Descargar con la app**.
+
+> El token se genera de forma aleatoria la primera vez y se guarda en la configuración local. Solo se envía en el encabezado `X-Bridge-Token`; las peticiones sin token reciben `401` y los orígenes web reciben `403`. `/health` es público para detectar si la app está abierta.
 
 ### Endpoints del puente local (`127.0.0.1:48921`)
 
 | Método | Endpoint | Función |
 | ------ | -------- | ------- |
-| `GET` | `/health` | Estado del puente, nombre y versión de la app. |
+| `GET` | `/health` | Estado del puente, nombre, versión y si requiere token (público). |
 | `POST` | `/download` | Encola una descarga JSON (`url`, `format`, `quality`, `playlist`, `compatibility`). |
 | `GET` | `/status/:id` | Progreso, estado, archivos generados y últimas líneas de log. |
 | `GET` | `/downloads` | Lista de descargas gestionadas por el puente. |
 | `POST` | `/cancel/:id` | Cancela una descarga en cola o en curso. |
+
+Todos los endpoints excepto `/health` requieren el encabezado `X-Bridge-Token` con el token mostrado en **Ajustes > Extensión Navegador**.
 
 ---
 
@@ -251,10 +281,10 @@ tools-download/
 │  │  ├─ constants.js           Metadatos de app, soporte y valores por defecto
 │  │  ├─ cli.js                 Parser CLI tolerante (--flag=valor / --flag valor)
 │  │  ├─ cliConsole.js          Salida estándar CLI en modo portable
-│  │  ├─ store.js               Persistencia electron-store (ajustes, biblioteca, canales)
+│  │  ├─ store.js               Persistencia electron-store (ajustes, biblioteca, canales, cola y vistos)
 │  │  ├─ downloader.js          Motor yt-dlp, búsqueda ytsearch/scsearch y exportación
 │  │  ├─ processor.js           Taller FFmpeg local con progreso real
-│  │  ├─ localBridge.js         Servidor HTTP local sin CORS (127.0.0.1:48921)
+│  │  ├─ localBridge.js         Servidor HTTP local con token y CORS (127.0.0.1:48921)
 │  │  └─ preload.js             Puente contextBridge seguro (window.toolsDownload)
 │  └─ renderer/
 │     ├─ splash.html            Splash Screen nativo de arranque

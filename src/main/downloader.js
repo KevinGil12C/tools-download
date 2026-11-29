@@ -7,13 +7,31 @@ const { EventEmitter } = require('events');
 const {
   FORMATS,
   QUALITIES,
+  AUDIO_QUALITIES,
+  DEFAULT_AUDIO_QUALITY,
   SUBTITLE_FORMATS,
+  COOKIE_BROWSERS,
   DEFAULT_SUBTITLE_FORMAT,
   DEFAULT_SUBTITLE_LANGS
 } = require('./constants');
 const { normalizeUrl } = require('./cli');
 
 const AUDIO_FORMATS = new Set(['mp3', 'm4a']);
+const RESULT_EXTENSIONS = new Set([
+  '.mp4',
+  '.mkv',
+  '.webm',
+  '.mov',
+  '.avi',
+  '.flv',
+  '.m4v',
+  '.mp3',
+  '.m4a',
+  '.wav',
+  '.srt',
+  '.vtt',
+  '.ass'
+]);
 const COMPATIBILITY_ARGS = [
   '-c:v libx264',
   '-preset veryfast',
@@ -21,11 +39,14 @@ const COMPATIBILITY_ARGS = [
   '-pix_fmt yuv420p',
   '-c:a aac',
   '-b:a 192k',
-  '-movflags +faststart'
+  '-movflags +faststart',
+  '-threads 2'
 ].join(' ');
 
 const DEFAULT_TIMEOUT_MS = 120000;
 const SOCKET_TIMEOUT_SECONDS = 30;
+const MAX_FORBIDDEN_RETRIES = 1;
+const FORBIDDEN_RETRY_DELAY_MS = 1500;
 const DEFAULT_SPONSORBLOCK_CATEGORIES = 'sponsor,selfpromo,interaction';
 const EXPORT_FIELDS = [
   'index',
@@ -63,6 +84,38 @@ function sanitizeSponsorBlock(value) {
     return DEFAULT_SPONSORBLOCK_CATEGORIES;
   }
   return cleaned;
+}
+
+function sanitizeCookiesFromBrowser(value, profile = '') {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) {
+    return '';
+  }
+  const parts = raw.split(':');
+  const browser = parts[0].trim().toLowerCase();
+  if (browser === 'none' || !COOKIE_BROWSERS.includes(browser)) {
+    return '';
+  }
+  const inlineProfile = parts.slice(1).join(':').trim().replace(/[\r\n]+/g, ' ').slice(0, 60);
+  const extraProfile = typeof profile === 'string' ? profile.trim().replace(/[\r\n]+/g, ' ').slice(0, 60) : '';
+  const selected = inlineProfile || extraProfile;
+  return selected ? `${browser}:${selected}` : browser;
+}
+
+function cleanupPartialFiles(outputDir, since) {
+  try {
+    const entries = fs.readdirSync(outputDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.(part|ytdl)(\.|$)/i.test(entry.name)) {
+        continue;
+      }
+      const fullPath = path.join(outputDir, entry.name);
+      const stats = fs.statSync(fullPath);
+      if (stats.mtimeMs >= Number(since || 0) - 2000) {
+        fs.unlinkSync(fullPath);
+      }
+    }
+  } catch (_error) {}
 }
 
 function binaryCandidates() {
@@ -110,6 +163,12 @@ function normalizeDownloadOptions(options = {}) {
   if (!QUALITIES.includes(quality)) {
     throw new Error(`Calidad invalida. Usa: ${QUALITIES.join(', ')}.`);
   }
+  const audioQuality = String(options.audioQuality || DEFAULT_AUDIO_QUALITY)
+    .trim()
+    .toUpperCase();
+  if (!AUDIO_QUALITIES.includes(audioQuality)) {
+    throw new Error(`Calidad de audio invalida. Usa: ${AUDIO_QUALITIES.join(', ')}.`);
+  }
 
   const outputDirValue =
     typeof options.outputDir === 'string' ? options.outputDir.trim() : '';
@@ -137,11 +196,16 @@ function normalizeDownloadOptions(options = {}) {
     options.sponsorBlockCategories
   );
   const subtitlesOnly = Boolean(options.subtitlesOnly);
+  const cookiesFromBrowser = sanitizeCookiesFromBrowser(
+    options.cookiesFromBrowser,
+    options.browserProfile
+  );
 
   return {
     url,
     format,
     quality,
+    audioQuality,
     outputDir: path.resolve(outputDirValue),
     playlist: Boolean(options.playlist || playlistItems),
     playlistItems,
@@ -154,11 +218,21 @@ function normalizeDownloadOptions(options = {}) {
       : DEFAULT_SUBTITLE_FORMAT,
     sponsorBlock,
     sponsorBlockCategories,
+    cookiesFromBrowser,
     verboseLogs: Boolean(options.verboseLogs),
     timeoutMs:
       Number.isFinite(timeoutMs) && timeoutMs > 0
         ? timeoutMs
-        : DEFAULT_TIMEOUT_MS
+        : DEFAULT_TIMEOUT_MS,
+    pathLogFile:
+      typeof options.pathLogFile === 'string' && options.pathLogFile.trim()
+        ? path.resolve(options.pathLogFile.trim())
+        : path.join(
+            path.resolve(outputDirValue),
+            `.td-paths-${process.pid}-${Date.now()}-${Math.random()
+              .toString(36)
+              .slice(2)}.txt`
+          )
   };
 }
 
@@ -186,11 +260,26 @@ function buildArgs(options, binaries) {
   const template = options.playlist
     ? '%(playlist_index)s - %(title)s [%(id)s].%(ext)s'
     : '%(title)s [%(id)s].%(ext)s';
+  const pathLogFile =
+    options.pathLogFile ||
+    path.join(
+      options.outputDir,
+      `.td-paths-${process.pid}-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2)}.txt`
+    );
 
   const args = [
     '--ignore-config',
     '--no-warnings',
     '--newline',
+    '--no-colors',
+    '--color',
+    'never',
+    '--no-simulate',
+    '--print-to-file',
+    'after_move:%(filepath)s',
+    String(pathLogFile).replace(/%/g, '%%'),
     '--retries',
     '3',
     '--socket-timeout',
@@ -201,6 +290,10 @@ function buildArgs(options, binaries) {
     path.join(options.outputDir, template),
     options.playlist ? '--yes-playlist' : '--no-playlist'
   ];
+
+  if (options.cookiesFromBrowser) {
+    args.push('--cookies-from-browser', options.cookiesFromBrowser);
+  }
 
   if (options.playlist && options.playlistItems) {
     args.push('--playlist-items', options.playlistItems);
@@ -224,7 +317,7 @@ function buildArgs(options, binaries) {
       '--audio-format',
       options.format,
       '--audio-quality',
-      '0'
+      options.audioQuality || DEFAULT_AUDIO_QUALITY
     );
   } else {
     const selector =
@@ -332,6 +425,9 @@ async function findRecentFiles(outputDir, since) {
       if (!entry.isFile()) {
         continue;
       }
+      if (!RESULT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        continue;
+      }
       const fullPath = path.join(outputDir, entry.name);
       const stats = await fs.promises.stat(fullPath);
       if (stats.mtimeMs >= since && stats.size > 0) {
@@ -339,6 +435,21 @@ async function findRecentFiles(outputDir, since) {
       }
     }
     return files.sort();
+  } catch (_error) {
+    return [];
+  }
+}
+
+async function readPrintedPaths(filePath) {
+  if (!filePath) {
+    return [];
+  }
+  try {
+    const text = await fs.promises.readFile(filePath, 'utf8');
+    return text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
   } catch (_error) {
     return [];
   }
@@ -371,6 +482,9 @@ class Download extends EventEmitter {
     this.files = [];
     this.child = null;
     this.timer = null;
+    this.retryTimer = null;
+    this.retriesUsed = 0;
+    this.sawForbidden = false;
     this.startedAt = 0;
     this.buffer = '';
     this.resolvePromise = null;
@@ -391,6 +505,10 @@ class Download extends EventEmitter {
     }
     this.settled = true;
     this.clearTimer();
+    this.cleanupPathLog();
+    if (this.startedAt > 0) {
+      cleanupPartialFiles(this.options.outputDir, this.startedAt);
+    }
     this.emit('error', error);
     this.rejectPromise(error);
   }
@@ -401,6 +519,10 @@ class Download extends EventEmitter {
     }
     this.settled = true;
     this.clearTimer();
+    this.cleanupPathLog();
+    if (this.startedAt > 0) {
+      cleanupPartialFiles(this.options.outputDir, this.startedAt);
+    }
     let totalBytes = 0;
     for (const file of files) {
       try {
@@ -424,6 +546,22 @@ class Download extends EventEmitter {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
+    }
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  cleanupPathLog() {
+    const filePath = this.options && this.options.pathLogFile;
+    if (!filePath) {
+      return;
+    }
+    try {
+      fs.unlinkSync(filePath);
+    } catch (_error) {
+      // ignore cleanup errors
     }
   }
 
@@ -454,6 +592,10 @@ class Download extends EventEmitter {
     }
 
     this.emit('log', { level: inferLevel(text), message: text });
+
+    if (/HTTP Error 403|403:\s*Forbidden/i.test(text)) {
+      this.sawForbidden = true;
+    }
 
     for (const file of extractPaths(text)) {
       if (file && !this.files.includes(file)) {
@@ -497,9 +639,10 @@ class Download extends EventEmitter {
 
     try {
       await fs.promises.mkdir(this.options.outputDir, { recursive: true });
-      const binaries = resolveBinaries();
-      const args = buildArgs(this.options, binaries);
-      this.command = [binaries.ytDlp, ...args]
+      this.binaries = resolveBinaries();
+      this.args = buildArgs(this.options, this.binaries);
+      const args = this.args;
+      this.command = [this.binaries.ytDlp, ...args]
         .map((part) => (/\s/.test(part) ? `"${part}"` : part))
         .join(' ');
       this.emit('command', { command: this.command, args });
@@ -507,49 +650,92 @@ class Download extends EventEmitter {
         this.emit('log', { level: 'info', message: `CMD: ${this.command}` });
       }
 
-      this.child = spawn(binaries.ytDlp, args, {
-        cwd: this.options.outputDir,
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false
-      });
-
-      this.resetTimer();
-      this.child.stdout.on('data', (chunk) => this.consume(chunk));
-      this.child.stderr.on('data', (chunk) => this.consume(chunk));
-      this.child.on('error', (error) => {
-        this.fail(new Error(`No se pudo ejecutar yt-dlp: ${error.message}`));
-      });
-      this.child.on('close', async (code, signal) => {
-        this.clearTimer();
-        this.flushBuffer();
-        if (this.settled) {
-          return;
-        }
-        if (this.cancelled || signal) {
-          this.fail(new Error('Descarga cancelada por el usuario.'));
-          return;
-        }
-        if (code !== 0) {
-          this.fail(new Error(`yt-dlp termino con codigo ${code}.`));
-          return;
-        }
-
-        const known = this.files
-          .map((file) => path.resolve(file))
-          .filter((file) => fs.existsSync(file));
-        const recent = await findRecentFiles(
-          this.options.outputDir,
-          this.startedAt
-        );
-        const files = [...new Set([...known, ...recent])];
-        this.succeed(files);
-      });
+      this.spawnChild();
     } catch (error) {
       this.fail(error);
     }
 
     return this.promise;
+  }
+
+  spawnChild() {
+    this.child = spawn(this.binaries.ytDlp, this.args, {
+      cwd: this.options.outputDir,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false
+    });
+
+    this.resetTimer();
+    this.child.stdout.on('data', (chunk) => this.consume(chunk));
+    this.child.stderr.on('data', (chunk) => this.consume(chunk));
+    this.child.on('error', (error) => {
+      this.fail(new Error(`No se pudo ejecutar yt-dlp: ${error.message}`));
+    });
+    this.child.on('close', async (code, signal) => {
+      this.clearTimer();
+      this.flushBuffer();
+      if (this.settled) {
+        return;
+      }
+      if (this.cancelled || signal) {
+        this.fail(new Error('Descarga cancelada por el usuario.'));
+        return;
+      }
+      if (code !== 0) {
+        if (
+          this.sawForbidden &&
+          this.retriesUsed < MAX_FORBIDDEN_RETRIES &&
+          !this.cancelled
+        ) {
+          this.retriesUsed += 1;
+          this.sawForbidden = false;
+          this.files = [];
+          this.emit('log', {
+            level: 'warning',
+            message: `HTTP 403 del servidor. Reintentando descarga (${this.retriesUsed}/${MAX_FORBIDDEN_RETRIES})...`
+          });
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            if (this.settled || this.cancelled) {
+              return;
+            }
+            try {
+              this.spawnChild();
+            } catch (error) {
+              this.fail(error);
+            }
+          }, FORBIDDEN_RETRY_DELAY_MS);
+          return;
+        }
+        this.fail(new Error(`yt-dlp termino con codigo ${code}.`));
+        return;
+      }
+
+      const printed = await readPrintedPaths(this.options.pathLogFile);
+      const candidates = [...printed, ...this.files].map((file) =>
+        path.isAbsolute(file)
+          ? path.resolve(file)
+          : path.resolve(this.options.outputDir, file)
+      );
+      const known = candidates.filter((file) => {
+        try {
+          return fs.statSync(file).isFile();
+        } catch (_error) {
+          return false;
+        }
+      });
+      let files = [...new Set(known)];
+      if (files.length === 0) {
+        const recent = await findRecentFiles(
+          this.options.outputDir,
+          this.startedAt
+        );
+        files = [...new Set(recent)];
+      }
+      this.cleanupPathLog();
+      this.succeed(files);
+    });
   }
 }
 
@@ -911,25 +1097,55 @@ async function searchMedia(options = {}) {
   };
 }
 
+async function getAvailableQualities(options = {}) {
+  const metadata = await extractMetadata({
+    url: options.url,
+    playlist: false,
+    timeoutMs: options.timeoutMs || 20000
+  });
+  const formats = Array.isArray(metadata.formats) ? metadata.formats : [];
+  const heights = formats
+    .filter((format) => format && format.vcodec && format.vcodec !== 'none')
+    .map((format) => Number(format.height))
+    .filter((height) => Number.isFinite(height) && height > 0);
+  const bestHeight = heights.length ? Math.max(...heights) : 0;
+  const allowed = QUALITIES.filter((quality) => quality !== 'best')
+    .map(Number)
+    .filter((height) => height <= bestHeight)
+    .sort((a, b) => b - a)
+    .map(String);
+
+  return {
+    ok: true,
+    bestHeight,
+    qualities: bestHeight ? [...allowed, 'best'] : ['best'],
+    title: metadata.title || ''
+  };
+}
+
 module.exports = {
   AUDIO_FORMATS,
+  AUDIO_QUALITIES,
   COMPATIBILITY_ARGS,
   DEFAULT_SPONSORBLOCK_CATEGORIES,
   DEFAULT_TIMEOUT_MS,
   EXPORT_FIELDS,
   Download,
   buildArgs,
+  cleanupPartialFiles,
   createDownload,
   downloadSubtitles,
   extractMetadata,
   fetchPlaylistOrChannel,
   formatMetadataExport,
   formatSelector,
+  getAvailableQualities,
   getDependencyVersions,
   inferLevel,
   normalizeDownloadOptions,
   parseProgressLine,
   resolveBinaries,
+  sanitizeCookiesFromBrowser,
   sanitizePlaylistItems,
   searchMedia,
   updateYtDlp,

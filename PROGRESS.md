@@ -806,3 +806,126 @@ fases 3, 4 y 6, incluyendo el EULA (`build/license.txt`) en el instalador NSIS.
   - Portable CLI: `--version` imprime los metadatos oficiales en terminal.
 - **Pendiente inmediato:** completar Fase 8 (validación final portable multi-vista con `--subs`/`--export-json`) y publicar release si se desea.
 - **Riesgos vigentes:** ejecutables sin firma EV (SmartScreen/antivirus) y EULA mostrada solo en el instalador NSIS, no en el portable.
+
+### 2026-11-28 — Endurecimiento profesional de puente, extensión, GUI y motor (mantenimiento retrocompatible)
+
+- **Estado:** mantenimiento retrocompatible sobre Fases 2/3/5/6/7/8; no se reescriben las fases COMPLETADAS, se refuerzan sin cambiar CLI, GUI, PATH ni artefactos.
+- **Motivo:** el análisis de professional readiness detectó puente HTTP sin autenticación, CORS abierto, resolvedor de rutas de drag & drop roto en Electron moderno, aperturas de archivos sin validación, cola sin throttle y captura de rutas de yt-dlp dependiente de heuristics.
+- **Archivos actualizados:**
+  - `src/main/store.js`: token aleatorio persistente `bridgeToken` con preservación al normalizar/actualizar ajustes; exportado `getBridgeToken`.
+  - `src/main/localBridge.js`: token obligatorio vía `X-Bridge-Token` con `timingSafeEqual`, `Access-Control-Allow-Origin: *`, orígenes permitidos (`chrome-extension://`, `moz-extension://`, `null`), `403` a orígenes web, `OPTIONS 204`, `/health` público, poda de jobs por TTL/cantidad, `outputDir` oculto en respuestas y promesas de jobs en cola correctamente resueltas al cancelar/detener.
+  - `src/main/main.js`: instancia única en GUI (reenvía foco al segundo lanzamiento; CLI sigue concurrente), validación de rutas para `app:file-exists`/`app:open-file`/`app:show-in-folder`, restricción de `processor:probe`/`processor:start`, ruta de extensión empaquetada y arranque no bloqueante de verificación de binarios.
+  - `src/main/preload.js`: `getPathForFile(file)` vía `webUtils` y `getBridgeToken()`.
+  - `src/main/downloader.js`: `--no-colors`/`--color never`, `--no-simulate`, `--print-to-file after_move:%(filepath)s` con archivo único por job, lectura de rutas exactas con fallback acotado por extensión, limpieza del archivo temporal y MP3 a `320K`.
+  - `src/renderer/app.js` e `index.html`: token visible/copiable en Ajustes, drag & drop funcional, prevención de drop global, debounce de biblioteca, throttle de cola/logs por `requestAnimationFrame`, `mapLimit` para verificaciones, ARIA en progresos/registros/controles y `role="button"` del dropzone.
+  - `src/renderer/styles.css`: foco visible en switches y `prefers-reduced-motion`.
+  - `extension/manifest.json`, `extension/popup.html`, `extension/popup.js`, `extension/background.js`: permiso `storage`, campo de token persistido y header `X-Bridge-Token`.
+  - `package.json`: `extraResources` incluye `extension/` para que la GUI pueda abrir la carpeta real en instalador/portable.
+  - `README.md`: documentación del token, orígenes permitidos, códigos `401`/`403` y nuevo flujo de instalación.
+- **Validación ejecutada:**
+  - `node --check` correcto en `store.js`, `localBridge.js`, `main.js`, `preload.js`, `downloader.js`, `app.js`, `popup.js` y `background.js`.
+  - `JSON.parse` correcto de `package.json` y `extension/manifest.json`.
+  - Smoke test HTTP del puente: `/health` `200` con `authRequired: true`, sin token `401`, origen `https://evil.example` `403`, extensión con token `200` y `OPTIONS` `204`.
+  - Flags de yt-dlp validados con `yt-dlp --version` y args inspeccionados vía `buildArgs` (MP3 `320K`, `--print-to-file`, `--no-simulate`).
+  - `npm run build:dir` correcto; `resources/extension` y `resources/bin` presentes en `dist/win-unpacked`.
+  - CLI del ejecutable compilado: `--version` imprime metadatos oficiales sin abrir GUI.
+  - GUI compilada vía CDP: `views: 11`, token de 48 caracteres en Ajustes, `getBridgeToken` expuesto, puente activo, `logsRole: log`, `dropRole: button` y `aria-valuenow: 0`.
+  - Instancia única comprobada: el segundo lanzamiento de la GUI termina con código `0` y el primero permanece abierto.
+  - `npm run build:win` correcto: `dist/Tools-Download-Setup.exe` (198.6 MB) y `dist/Tools-Download-Portable.exe` (198.3 MB), con `resources/extension`, `yt-dlp.exe` y `ffmpeg.exe` dentro de `dist/win-unpacked`.
+  - CLI portable `--export-json`: salida `EXIT=0`, `meta.json` con metadatos reales (`dQw4w9WgXcQ`).
+  - CLI portable `--subs=es,en --format=mp4 --quality=480`: `EXIT=0`, `.mp4` y `.srt` generados en la carpeta indicada (validado con sintaxis `--flag=valor`, recomendada en README para evitar switches reservados de Chromium).
+  - GUI portable vía CDP: `views: 11`, token de 48 caracteres, `getBridgeToken` expuesto, puente activo en `48921`, `logsRole: log`, `dropRole: button` y `aria-valuenow: 0`.
+  - Extensión cargada desempaquetada en Microsoft Edge headless vía CDP: service worker `background.js` con `name: "Tools Download"`, permisos `activeTab`/`storage` y `host_permissions` `http://127.0.0.1:48921/*`.
+- **Siguiente paso inmediato:** publicar release con los artefactos de `dist/` si se desea; Fase 8 queda validada.
+- **Riesgos vigentes:** cambios retrocompatibles pero el token rompe scripts `curl` previos sin header (documentado en README); binarios sin firma EV (SmartScreen/antivirus).
+
+### 2026-11-28 — Funciones de productividad y retención (mantenimiento retrocompatible)
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambios retrocompatibles sobre Fases 2/3/5/6/7/8 sin alterar CLI, PATH, contrato de artefactos ni dependencias.
+- **Motivo:** el usuario pidió completar las funciones pendientes antes de publicar: persistencia de cola, reintentos, atajos, notificaciones, cookies de navegador, perfiles por plataforma, solo subtítulos, limpieza de parciales, monitor de canales, sincronización de biblioteca y comprobación de actualizaciones.
+- **Archivos actualizados:**
+  - `src/main/constants.js`: `COOKIE_BROWSERS`, `PLATFORM_KEYS`, `DEFAULT_COOKIE_BROWSER` y `DEFAULT_PLATFORM_PROFILES`.
+  - `src/main/store.js`: nuevos ajustes (`notifications`, `cookiesFromBrowser`, `browserProfile`, `platformProfiles`, `monitorChannels`, `channelMonitorHours`, `updateCheck`, `lastUpdateCheck`), persistencia de cola (`getQueue`/`saveQueue`) y de videos vistos (`getSeenVideos`/`addSeenVideos`/`isSeenVideo`), además de `saveLibrary`.
+  - `src/main/downloader.js`: validación de `--cookies-from-browser` con lista blanca y perfil opcional (`sanitizeCookiesFromBrowser`), limpieza de `.part`/`.ytdl` posteriores al inicio del job (`cleanupPartialFiles`) y soporte de `subtitlesOnly` con `--skip-download`.
+  - `src/main/main.js`: notificaciones del sistema, verificación de GitHub Releases (`updates:check`, sin auto-instalación), monitor de canales (`monitor:check`), IPCs `queue:get`/`queue:save`/`library:export`/`library:import`, fusión de registros por `id`/`url` y timers reiniciables desde `settings:update`.
+  - `src/main/preload.js`: API `exportLibrary`, `importLibrary`, `getQueue`, `saveQueue`, `checkChannelMonitor`, `checkForUpdates`, `onMonitorNewVideo` y `onUpdatesAvailable`.
+  - `src/renderer/index.html` e `src/renderer/app.js`: botón **Reintentar**, cola persistente con debounce, atajos `Ctrl+K`/`Ctrl+Enter`/`Ctrl+Mayús+L`/`Ctrl+Mayús+S`/`Ctrl+Mayús+E`, selector **Solo subtítulos**, perfiles por plataforma, ajustes nuevos, exportar/importar JSON, revisión manual de canales y estado de actualizaciones.
+  - `README.md`: documentadas las funciones de productividad, cookies, perfiles, monitor, actualizaciones sin auto-instalación y atajos.
+- **Decisiones:**
+  - La primera ejecución del monitor solo siembra el historial de videos vistos para no disparar avisos de todo el pasado; los avisos llegan por notificación del sistema y por evento `monitor:newvideo`.
+  - La comprobación de actualizaciones usa `https://api.github.com/repos/<owner>/<repo>/releases/latest` derivado de `APP_REPO`, con timeout de 10 s y límite de 512 KiB; solo abre el release oficial, nunca descarga ni instala binarios.
+  - `--cookies-from-browser` se sanea con lista blanca, sin CRLF y con perfil de hasta 60 caracteres; el valor por defecto permanece `none` y la GUI muestra una advertencia de privacidad.
+  - La importación de biblioteca fusiona por `id` (hasta 500 elementos) y por `url` (hasta 200 canales), priorizando los datos existentes y sin duplicados.
+  - Solo se restauran al arrancar los trabajos en estado `queued`, `error` o `cancelled`; los completados no vuelven a la cola.
+- **Validación ejecutada:**
+  - `node --check` correcto en `background.js`, `popup.js`, scripts y todos los `.js` de `src/main`/`src/renderer`; `JSON.parse` correcto de `package.json` y `extension/manifest.json`.
+  - Smoke test puro: normalización de nuevos ajustes y perfiles, `sanitizeCookiesFromBrowser`, `buildArgs` con `--cookies-from-browser` y `--skip-download`, y limpieza selectiva de `.part` (`smoke-ok`).
+  - GUI de desarrollo por CDP en puerto `9347` con perfil temporal: `title: "Tools Download"`, `views: 11`, `bridge: true`, `controls: []`, `api: []`, `subsOnly: true`, `notifications: true`, `cookiesFromBrowser: "none"`, `monitorChannels: false`, `updateCheck: true`, `platformProfiles: 6` y `errors: []`.
+  - `npm run build:win` finalizado con código `0`: `dist/Tools-Download-Setup.exe` (198.6 MB) y `dist/Tools-Download-Portable.exe` (198.3 MB).
+  - CLI portable `--version`: salida con autor/web/repo/soporte y `PORTABLE_EXIT=0`.
+  - `git status --short`: `dist/`, `node_modules/` y `resources/bin/*.exe` siguen ignorados; no se agregaron dependencias externas.
+- **Siguiente paso inmediato:** publicar release con los artefactos de `dist/`; prueba opcional adicional con un canal público real para el monitor y con cookies de navegador en un perfil de prueba.
+- **Riesgos vigentes:** la API de GitHub sin token tiene límite de 60 peticiones/hora por IP; `--cookies-from-browser` requiere consentimiento explícito del usuario; el monitor depende de que `yt-dlp` siga soportando el sitio del canal; ejecutables sin firma EV (SmartScreen/antivirus).
+
+### 2026-11-28 — Reintento automático ante HTTP 403 de YouTube (mantenimiento retrocompatible)
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambio retrocompatible sobre Fase 3 sin alterar CLI, GUI, puente, PATH ni artefactos.
+- **Motivo:** el usuario reportó `ERROR: unable to download video data: HTTP Error 403: Forbidden` en el video `OnK2wcPdnCk` con el selector `137+140`. Se comprobó que las URLs seguían vigentes y respondían `206` a una petición parcial, y que el mismo comando de `yt-dlp` descargó y remultiplexó el video correctamente minutos después: el 403 fue transitorio del CDN de YouTube, no un fallo del selector ni de los códecs.
+- **Archivos actualizados:**
+  - `src/main/downloader.js`: `Download` detecta `HTTP Error 403` en la salida, espera 1.5 s y vuelve a lanzar `yt-dlp` una vez con URLs recién extraídas (máximo 1 reintento, `spawnChild()` extraído de `start()`), limpia la lista de rutas del intento fallido y emite un aviso en el log. La cancelación y el timeout siguen vigentes durante la espera.
+- **Validación ejecutada:**
+  - `node --check src/main/downloader.js` correcto.
+  - Prueba con `spawn` simulado: primer intento con 403 → aviso `HTTP 403 del servidor. Reintentando descarga (1/1)...` → segundo intento exitoso con el archivo en `result.files` (`spawnCount=2`).
+  - E2E real con el motor y un video local servido en `127.0.0.1:48999`: `files=1`, `bytes=6293`, sin regresión en la ruta normal.
+  - Descarga real del video reportado con el comando original: formatos `137+140` descargados, merge y `+faststart` completados correctamente.
+  - Recompilación final `npm run build:win` con código `0`: `dist/Tools-Download-Setup.exe` (198.6 MB) y `dist/Tools-Download-Portable.exe` (198.3 MB); portable `--version` imprime los metadatos oficiales.
+- **Riesgos vigentes:** un 403 persistente (por IP, cookies o restricción de YouTube) agota el reintento y se reporta como `yt-dlp termino con codigo 1.`; se pueden usar cookies de navegador desde Ajustes si el sitio lo exige.
+
+### 2026-11-28 — Cierre final: términos dentro del instalador, actualizaciones robustas, ruta de extensión y calidad máxima
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambios retrocompatibles sobre Fases 1/2/3/6/7/8 sin alterar CLI, PATH, contrato de artefactos ni dependencias.
+- **Motivo:** el usuario pidió que los Términos y Condiciones se lean dentro del propio instalador (sin navegador), que las actualizaciones dejen de mostrar `Error: GitHub respondio 404`, que la carpeta de la extensión apunte a la instalación y que la vista de descarga muestre la máxima calidad disponible según cada video.
+- **Archivos creados/actualizados:**
+  - `version.json`: manifiesto remoto con `version`, `publishedAt`, `notes` y `url`, usado como respaldo cuando GitHub Releases devuelve 404.
+  - `src/main/constants.js`: nueva constante `APP_UPDATE_MANIFEST_URL` (`raw.githubusercontent.com/.../main/version.json`).
+  - `src/main/main.js`: `checkForUpdates()` reescrito con `fetchJson()` y tres niveles (GitHub Releases → manifiesto remoto → versión local sin error); `buildUpdateResult()` añade `source` y `hasPublishedRelease`. Nuevo resolvedor `getExtensionDirInfo()` que prioriza `HKCU\Software\ToolsDownload\InstallDir` (raíz y `resources/extension`) antes que `process.resourcesPath` y desarrollo; nuevos IPC `app:get-extension-dir` y `media:qualities`.
+  - `src/main/downloader.js`: `getAvailableQualities()` consulta `--dump-single-json`, filtra `formats[].vcodec !== 'none'` y devuelve `bestHeight` más la lista de calidades válidas (`2160`..`480` + `best`).
+  - `src/main/preload.js`: API `getExtensionDir()` y `getAvailableQualities()`.
+  - `build/installer.nsh`: página final con checkbox **Ver Términos y Condiciones al finalizar** que activa una segunda `MUI_PAGE_LICENSE` con `LicenseShow` y botón **Cerrar** (sin `ExecShell` ni navegador); `customInstall` escribe `HKCU\Software\ToolsDownload\InstallDir` y `customUnInstall` elimina la clave.
+  - `src/renderer/index.html` y `src/renderer/app.js`: chip `Máxima disponible: X p` junto a `#yt-quality`, selector reconstruido automáticamente tras **Vista previa**, ruta resuelta de `extension/` visible en Ajustes y origen etiquetado (`instalación`/`portable`/`recursos`/`desarrollo`).
+  - `README.md`: documentados los términos dentro del instalador, el fallback de actualizaciones, la ruta visible de `extension/` y la calidad máxima por video.
+- **Decisiones:**
+  - La comprobación de actualizaciones ya no lanza errores por 404: si no hay release ni manifiesto remoto, devuelve la versión instalada con `source: 'local'`. Tras publicar `version.json` en `main`, el estado pasa a `source: 'manifest'`.
+  - `app:open-extension-dir` y el nuevo `app:get-extension-dir` comparten el mismo resolvedor; en el instalador se prioriza la ruta persistida en el registro y se acepta tanto `extension/` en la raíz como `resources/extension/`.
+  - La calidad máxima se calcula desde los formatos reales de `yt-dlp`; se mantiene `best` como valor por defecto con etiqueta `Máxima disponible (X p)` y se evitan resoluciones inexistentes en el video.
+  - Los términos finales reutilizan la función `LicenseShow` ya generada por electron-builder, evitando llamadas directas a plugins NSIS desde el include personalizado y garantizando el mismo visor HTML de la EULA inicial.
+- **Validación ejecutada:**
+  - `node --check` correcto en `constants.js`, `main.js`, `downloader.js`, `preload.js` y `app.js`; `JSON.parse` correcto de `package.json` y `version.json`.
+  - `npm run build:win` finalizado con código `0`, generando `dist/Tools-Download-Setup.exe` y `dist/Tools-Download-Portable.exe`; portable `--version` imprime los metadatos oficiales.
+  - Instalación silenciosa E2E en `C:\Users\Kevscl\AppData\Local\Temp\opencode\td-silent-final`: `INSTALL_EXIT=0`, clave `HKCU\Software\ToolsDownload\InstallDir` escrita, `resources\extension\manifest.json` presente y clave eliminada tras `UNINSTALL_EXIT=0`.
+  - `getAvailableQualities()` real contra un video público de YouTube: `bestHeight=2160` y `qualities=['2160','1440','1080','720','480','best']`; contra un MP4 directo sin tabla de formatos devuelve `best`, sin fallar.
+  - Página EULA inicial inspeccionada por `EnumChildWindows`: checkbox `He leído y acepto...` y botón `Acepto e instalar` presentes, con visor `Internet Explorer_Server` embebido (sin navegador externo).
+  - Compilación NSIS verificada con la segunda `MUI_PAGE_LICENSE` y el botón `Cerrar`; la automatización Win32 de la página final no pudo avanzar más allá de licencia/directorio en este entorno, por lo que esa última pantalla queda validada por construcción y reutilización de `LicenseShow`, no por clic E2E.
+- **Siguiente paso inmediato:** publicar el repositorio con `version.json` incluido y subir los artefactos de `dist/` a GitHub Releases; firmar con certificado EV en el futuro para reducir SmartScreen.
+- **Riesgos vigentes:** hasta que `version.json` sea publicado en `main`, la comprobación usa `source: 'local'` y no mostrará una versión nueva aunque exista; GitHub API sin token mantiene límite de 60 peticiones/hora por IP; ejecutables sin firma EV.
+
+### 2026-11-28 — Consumo FFmpeg limitado y controles por tipo de medio (mantenimiento retrocompatible)
+
+- **Estado:** todas las fases siguen `[COMPLETADO]`; cambios retrocompatibles sobre Fases 2/3/6/8 sin alterar CLI, PATH, puente ni artefactos.
+- **Motivo:** el usuario reportó que FFmpeg saturaba CPU durante `Optimizando compatibilidad H.264/AAC (+faststart)` y pidió que, al elegir Vídeo o Audio, solo aparezcan los formatos y calidades correspondientes (observado en Descarga Universal).
+- **Archivos creados/actualizados:**
+  - `src/main/constants.js`: `AUDIO_QUALITIES` (`320K`/`256K`/`192K`/`128K`), `DEFAULT_AUDIO_QUALITY` y `audioQuality` en los perfiles por plataforma.
+  - `src/main/store.js`: ajuste persistente `audioQuality`, normalización/validación del ajuste y de perfiles, con valor por defecto `320K`.
+  - `src/main/downloader.js`: `COMPATIBILITY_ARGS` incorpora `-threads 2`; `normalizeDownloadOptions()` acepta/valida `audioQuality` y `buildArgs()` pasa `--audio-quality <bitrate>` en MP3/M4A.
+  - `src/renderer/index.html` e `src/renderer/app.js`: nuevos selectores `#yt-audio-quality`, `#univ-audio-quality` y `#set-audio-quality`; helper `applyKindControls()` filtra formatos, oculta resolución/subtítulos/compatibilidad en modo Audio y muestra solo el bitrate; aplicado en YouTube y Descarga Universal; estado de cola cambiado a `CPU limitado`.
+  - `README.md`: documentado el bitrate seleccionable y el límite de 2 hilos en compatibilidad.
+- **Decisiones:**
+  - Se conserva el contrato anti-congelamiento exigido (`libx264`, `veryfast`, `crf 20`, `yuv420p`, `aac`, `192k`, `+faststart`) y solo se agrega `-threads 2` para reducir carga; no se desactiva la compatibilidad por defecto.
+  - El bitrate de audio es independiente de la resolución: en modo Audio se envía `quality: 'best'` y `audioQuality` al motor, manteniendo el valor anterior de 320 kbps como predeterminado.
+  - Los formatos se filtran con `hidden` + `disabled` en el `<select>`, preservando los valores guardados y evitando enviar `mp3`/`m4a` en modo Vídeo o `mp4`/`mkv`/`webm` en modo Audio.
+- **Validación ejecutada:**
+  - `node --check` correcto en `constants.js`, `store.js`, `downloader.js`, `preload.js`, `main.js` y `app.js`.
+  - `buildArgs()` inspeccionado: MP3 con `audioQuality=192K` genera `--audio-quality 192K`; MP4 compatible genera `--postprocessor-args ffmpeg:-c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart -threads 2`.
+  - `normalizeSettings()` verificado: `audioQuality:'192k'` se normaliza a `192K`, el perfil SoundCloud conserva `256K` y los perfiles.video quedan en `320K`.
+- **Siguiente paso inmediato:** recompilar al publicar y verificar en GUI que el toggle Vídeo/Audio oculte los controles esperados; queda pendiente la publicación de `version.json` y Releases.
+- **Riesgos vigentes:** limitar a 2 hilos puede alargar la optimización en videos muy largos; la compatibilidad sigue recodificando cuando el formato elegido no es H.264/AAC, aunque con consumo acotado.

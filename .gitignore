@@ -13,6 +13,9 @@ resources/bin/*
 # Cache de descargas
 .cache/
 
+# EULA HTML generado desde build/license.txt
+build/license.html
+
 # Archivos temporales y logs
 *.log
 *.part

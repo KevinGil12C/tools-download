@@ -121,7 +121,7 @@
               </div>
               <div class="omnibox">
                 <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">link</span>
-                <input id="yt-url" type="text" spellcheck="false" placeholder="Pega una URL de YouTube o playlist...">
+                <input id="yt-url" type="text" spellcheck="false" aria-label="URL de YouTube o playlist" placeholder="Pega una URL de YouTube o playlist...">
                 <button id="yt-paste-btn" class="btn sm" type="button">Pegar</button>
               </div>
               <button id="yt-preview-btn" class="btn" type="button">
@@ -147,6 +147,13 @@
                 <option value="480">480p</option>
                 <option value="best">Mejor disponible</option>
               </select>
+              <span id="yt-quality-info" class="chip">Máxima disponible: —</span>
+              <select id="yt-audio-quality" class="select hidden" aria-label="Calidad de audio">
+                <option value="320K">Audio 320 kbps</option>
+                <option value="256K">Audio 256 kbps</option>
+                <option value="192K">Audio 192 kbps</option>
+                <option value="128K">Audio 128 kbps</option>
+              </select>
               <select id="yt-format" class="select" aria-label="Formato">
                 <option value="mp4">MP4</option>
                 <option value="mkv">MKV</option>
@@ -158,6 +165,7 @@
                 <option value="none">Subtítulos: No</option>
                 <option value="auto">Subtítulos: Auto (ES/EN)</option>
                 <option value="es">Subtítulos: Español (ES)</option>
+                <option value="only">Solo subtítulos (.srt)</option>
               </select>
               <label class="pill-toggle">
                 <input id="yt-compat" type="checkbox" checked>
@@ -267,7 +275,7 @@
               </div>
               <div id="univ-single-box" class="omnibox">
                 <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">public</span>
-                <input id="univ-url" type="text" spellcheck="false" placeholder="URL de TikTok, Instagram, X, Facebook, Twitch, Vimeo...">
+                <input id="univ-url" type="text" spellcheck="false" aria-label="URL de descarga universal" placeholder="URL de TikTok, Instagram, X, Facebook, Twitch, Vimeo...">
                 <button id="univ-paste-btn" class="btn sm" type="button">Pegar</button>
               </div>
               <button id="univ-add-btn" class="btn primary" type="button">
@@ -291,12 +299,32 @@
                 <option value="480">480p</option>
                 <option value="best">Mejor</option>
               </select>
-              <select id="univ-format" class="select">
+              <select id="univ-audio-quality" class="select hidden" aria-label="Calidad de audio">
+                <option value="320K">Audio 320 kbps</option>
+                <option value="256K">Audio 256 kbps</option>
+                <option value="192K">Audio 192 kbps</option>
+                <option value="128K">Audio 128 kbps</option>
+              </select>
+              <select id="univ-format" class="select" aria-label="Formato">
                 <option value="mp4">MP4</option>
                 <option value="mkv">MKV</option>
                 <option value="webm">WebM</option>
                 <option value="mp3">MP3</option>
                 <option value="m4a">M4A</option>
+              </select>
+              <select id="univ-subs-mode" class="select" aria-label="Subtítulos universales">
+                <option value="none">Subtítulos: No</option>
+                <option value="auto">Subtítulos: Auto (ES/EN)</option>
+                <option value="only">Solo subtítulos (.srt)</option>
+              </select>
+              <select id="univ-profile" class="select" aria-label="Perfil por plataforma">
+                <option value="auto">Perfil: Automático</option>
+                <option value="youtube">YouTube</option>
+                <option value="tiktok">TikTok</option>
+                <option value="instagram">Instagram</option>
+                <option value="soundcloud">SoundCloud</option>
+                <option value="facebook">Facebook</option>
+                <option value="other">Genérico</option>
               </select>
               <label class="pill-toggle">
                 <input id="univ-compat" type="checkbox" checked>
@@ -335,6 +363,7 @@
               </select>
               <button id="ch-fetch-btn" class="btn primary" type="button">Obtener videos</button>
               <button id="ch-save-btn" class="btn" type="button">Guardar canal</button>
+              <button id="ch-monitor-check-btn" class="btn" type="button">Buscar novedades</button>
             </div>
           </div>
 
@@ -380,7 +409,7 @@
                   <div class="spacer"></div>
                   <span id="proc-percent" style="color:var(--muted);font-variant-numeric:tabular-nums;">0%</span>
                 </div>
-                <div class="progress-bar">
+                <div class="progress-bar" role="progressbar" aria-label="Progreso del procesamiento FFmpeg" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                   <div id="proc-progress-bar" class="progress-bar-fill"></div>
                 </div>
                 <div id="proc-result-actions" class="row hidden" style="margin-top:12px;">
@@ -542,7 +571,7 @@
             <div class="row">
               <div class="omnibox" style="max-width:360px;">
                 <span class="material-symbols-outlined" style="color:var(--muted);font-size:18px;" aria-hidden="true">search</span>
-                <input id="lib-search" type="text" placeholder="Buscar por título, archivo o URL...">
+                <input id="lib-search" type="text" aria-label="Buscar en la biblioteca" placeholder="Buscar por título, archivo o URL...">
               </div>
               <div id="lib-filters" class="row" style="gap:6px;">
                 <button class="chip clickable active" type="button" data-lib-filter="all">Todos</button>
@@ -554,6 +583,8 @@
               </div>
               <div class="spacer"></div>
               <button id="lib-verify-btn" class="btn sm" type="button">Verificar archivos en disco</button>
+              <button id="lib-export-btn" class="btn sm" type="button">Exportar JSON</button>
+              <button id="lib-import-btn" class="btn sm" type="button">Importar JSON</button>
             </div>
           </div>
 
@@ -581,7 +612,7 @@
             </div>
           </div>
 
-          <div id="logs-list" class="logs-list" tabindex="0" aria-label="Consola de registros"></div>
+          <div id="logs-list" class="logs-list" tabindex="0" role="log" aria-live="polite" aria-label="Consola de registros"></div>
         </section>
 
         <!-- 9. AJUSTES -->
@@ -657,6 +688,96 @@
                     <option value="best">Mejor disponible</option>
                   </select>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Calidad de audio</h3>
+                    <p>Bitrate usado al extraer MP3 o M4A.</p>
+                  </div>
+                  <select id="set-audio-quality" class="select">
+                    <option value="320K">320 kbps</option>
+                    <option value="256K">256 kbps</option>
+                    <option value="192K">192 kbps</option>
+                    <option value="128K">128 kbps</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Notificaciones del sistema</h3>
+                    <p>Avisa cuando termina o falla una descarga, un proceso FFmpeg o una novedad de canal.</p>
+                  </div>
+                  <label class="switch"><input id="set-notifications" type="checkbox"><span class="switch-track"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Cookies del navegador (sitios con login)</h3>
+                    <p>Usa yt-dlp con --cookies-from-browser. Advertencia: esto lee las cookies locales del navegador seleccionado; solo activalo si aceptas ese riesgo.</p>
+                  </div>
+                  <div class="row">
+                    <select id="set-cookies-browser" class="select" aria-label="Navegador para cookies">
+                      <option value="none">Desactivado</option>
+                      <option value="chrome">Chrome</option>
+                      <option value="edge">Edge</option>
+                      <option value="firefox">Firefox</option>
+                      <option value="brave">Brave</option>
+                      <option value="opera">Opera</option>
+                      <option value="vivaldi">Vivaldi</option>
+                      <option value="chromium">Chromium</option>
+                      <option value="safari">Safari</option>
+                      <option value="librewolf">LibreWolf</option>
+                    </select>
+                    <input id="set-cookies-profile" class="input" type="text" style="width:170px;" placeholder="Perfil (opcional)">
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Perfiles por plataforma</h3>
+                    <p>Guarda formato, calidad y subtítulos actuales para YouTube, TikTok, Instagram, SoundCloud, Facebook o Genérico.</p>
+                  </div>
+                  <div class="row">
+                    <select id="set-profile-platform" class="select" aria-label="Plataforma del perfil">
+                      <option value="youtube">YouTube</option>
+                      <option value="tiktok">TikTok</option>
+                      <option value="instagram">Instagram</option>
+                      <option value="soundcloud">SoundCloud</option>
+                      <option value="facebook">Facebook</option>
+                      <option value="other">Genérico</option>
+                    </select>
+                    <button id="set-profile-save" class="btn sm" type="button">Guardar perfil</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Monitor de canales</h3>
+                    <p>Revisa periódicamente los canales guardados y avisa cuando hay videos nuevos (sin descargarlos automáticamente).</p>
+                  </div>
+                  <div class="row">
+                    <select id="set-monitor-hours" class="select" aria-label="Intervalo del monitor">
+                      <option value="1">Cada 1 hora</option>
+                      <option value="3">Cada 3 horas</option>
+                      <option value="6">Cada 6 horas</option>
+                      <option value="12">Cada 12 horas</option>
+                      <option value="24">Cada 24 horas</option>
+                    </select>
+                    <label class="switch"><input id="set-monitor-channels" type="checkbox"><span class="switch-track"></span></label>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Actualizaciones de la aplicación</h3>
+                    <p id="updates-status">Comprueba GitHub Releases sin instalar nada automáticamente.</p>
+                  </div>
+                  <div class="row">
+                    <button id="updates-check-btn" class="btn sm" type="button">Buscar actualizaciones</button>
+                    <label class="switch"><input id="set-update-check" type="checkbox"><span class="switch-track"></span></label>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Atajos de teclado</h3>
+                    <p>Ctrl+K enfoca la barra, Ctrl+Enter descarga, Ctrl+Mayús+L biblioteca, Ctrl+Mayús+S ajustes, Ctrl+Mayús+E registros.</p>
+                  </div>
+                  <span class="chip">Teclado</span>
+                </div>
               </div>
 
               <div id="stab-codecs" class="settings-pane">
@@ -726,14 +847,24 @@
                   <div class="setting-copy">
                     <h3>Puente HTTP Local sin CORS</h3>
                     <p id="ext-status-copy">Escuchando en http://127.0.0.1:48921 (solo loopback).</p>
+                    <code id="ext-path" style="display:block;margin-top:8px;word-break:break-all;color:var(--muted);">Ruta de extension/: —</code>
                   </div>
                   <button id="ext-open-dir-btn" class="btn sm" type="button">Abrir carpeta extension/</button>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <h3>Token de autorización</h3>
+                    <p>Cópialo en la extensión (Ajustes > Extensión Navegador). Cambia al reinstalar.</p>
+                    <input id="ext-token" type="text" readonly spellcheck="false" aria-label="Token del puente local" style="width:100%;max-width:520px;margin-top:8px;font-family:monospace;">
+                  </div>
+                  <button id="ext-copy-token-btn" class="btn primary sm" type="button">Copiar token</button>
+                </div>
                 <div class="panel">
-                  <strong style="display:block;margin-bottom:8px;">Guía rápida de instalación (3 pasos)</strong>
+                  <strong style="display:block;margin-bottom:8px;">Guía rápida de instalación (4 pasos)</strong>
                   <ol style="margin:0;padding-left:18px;color:var(--muted);line-height:1.7;">
                     <li>Abre <code>chrome://extensions</code> o <code>edge://extensions</code> y activa el <strong>Modo desarrollador</strong>.</li>
                     <li>Pulsa <strong>Cargar descomprimida</strong> y selecciona la carpeta <code>extension/</code>.</li>
+                    <li>Abre la extensión y pega el token de autorización de arriba.</li>
                     <li>Haz clic en el icono de Tools Download en cualquier video para enviarlo directo a la cola.</li>
                   </ol>
                 </div>
@@ -862,7 +993,7 @@
 
       <footer class="status-bar">
         <div class="status-bar-left">
-          <span id="sb-state">Listo</span>
+          <span id="sb-state" aria-live="polite">Listo</span>
           <span id="sb-path" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
         </div>
         <div class="status-bar-right">

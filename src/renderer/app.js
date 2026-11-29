@@ -17,6 +17,97 @@ const VIEW_TITLES = {
 
 const $ = (id) => document.getElementById(id);
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+const VIDEO_FORMAT_SET = new Set(['mp4', 'mkv', 'webm']);
+const AUDIO_FORMAT_SET = new Set(['mp3', 'm4a']);
+
+function applyKindControls(prefix, kind) {
+  const formatSelect = $(`${prefix}-format`);
+  if (!formatSelect) {
+    return;
+  }
+  const allowed = kind === 'audio' ? AUDIO_FORMAT_SET : VIDEO_FORMAT_SET;
+  Array.from(formatSelect.options).forEach((option) => {
+    const enabled = allowed.has(option.value);
+    option.hidden = !enabled;
+    option.disabled = !enabled;
+  });
+  if (!allowed.has(formatSelect.value)) {
+    formatSelect.value = kind === 'audio' ? 'mp3' : 'mp4';
+  }
+
+  const qualitySelect = $(`${prefix}-quality`);
+  const qualityInfo = $(`${prefix}-quality-info`);
+  const audioQualitySelect = $(`${prefix}-audio-quality`);
+  const subsSelect = $(`${prefix}-subs-mode`);
+  const compatToggle = $(`${prefix}-compat`);
+  const compatLabel = compatToggle && compatToggle.closest('.pill-toggle');
+
+  if (qualitySelect) qualitySelect.classList.toggle('hidden', kind === 'audio');
+  if (qualityInfo) qualityInfo.classList.toggle('hidden', kind === 'audio');
+  if (subsSelect) subsSelect.classList.toggle('hidden', kind === 'audio');
+  if (compatLabel) compatLabel.classList.toggle('hidden', kind === 'audio');
+  if (audioQualitySelect) {
+    audioQualitySelect.classList.toggle('hidden', kind !== 'audio');
+    if (kind === 'audio' && !audioQualitySelect.value) {
+      audioQualitySelect.value = '320K';
+    }
+  }
+}
+
+function debounce(fn, wait) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+}
+
+async function mapLimit(items, limit, worker) {
+  const results = new Array(items.length);
+  let index = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (index < items.length) {
+        const current = index;
+        index += 1;
+        results[current] = await worker(items[current], current);
+      }
+    }
+  );
+  await Promise.all(runners);
+  return results;
+}
+
+let queueRenderPending = false;
+function scheduleQueues() {
+  if (queueRenderPending) return;
+  queueRenderPending = true;
+  requestAnimationFrame(() => {
+    queueRenderPending = false;
+    renderQueues();
+    persistQueueDebounced();
+  });
+}
+
+let logsRenderPending = false;
+function scheduleLogs() {
+  if (logsRenderPending) return;
+  logsRenderPending = true;
+  requestAnimationFrame(() => {
+    logsRenderPending = false;
+    renderLogs();
+  });
+}
+
+function setProcessProgress(percent) {
+  const value = Math.max(0, Math.min(100, Number(percent) || 0));
+  const bar = $('proc-progress-bar');
+  const wrapper = bar && bar.parentElement;
+  if (wrapper && wrapper.getAttribute('role') === 'progressbar') {
+    wrapper.setAttribute('aria-valuenow', String(Math.round(value)));
+  }
+}
 
 const state = {
   theme: 'dark',
@@ -51,6 +142,11 @@ const state = {
   logFilter: 'all',
   licenseText: ''
 };
+
+const persistQueueDebounced = debounce(() => {
+  if (!api || typeof api.saveQueue !== 'function') return;
+  api.saveQueue(state.queue).catch(() => {});
+}, 250);
 
 function resolvedTheme() {
   return state.theme === 'system'
@@ -154,8 +250,43 @@ function detectPlatform(url) {
   if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
   if (u.includes('tiktok.com')) return 'tiktok';
   if (u.includes('instagram.com')) return 'instagram';
+  if (u.includes('soundcloud.com')) return 'soundcloud';
   if (u.includes('facebook.com') || u.includes('fb.watch')) return 'facebook';
   return 'other';
+}
+
+function applyPlatformProfile(platform) {
+  const key = String(platform || 'other').toLowerCase();
+  const profiles = state.settings.platformProfiles || {};
+  const profile = profiles[key];
+  if (!profile || !$('univ-format') || !$('univ-quality')) {
+    return false;
+  }
+  $('univ-format').value = profile.format || 'mp4';
+  $('univ-quality').value = profile.quality || '1080';
+  $('univ-audio-quality').value = profile.audioQuality || '320K';
+  $('univ-compat').checked = profile.compatibility !== false;
+  $('univ-subs-mode').value = profile.subs ? 'auto' : 'none';
+  state.univKind = AUDIO_FORMAT_SET.has($('univ-format').value) ? 'audio' : 'video';
+  document.querySelectorAll('[data-univ-kind]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.univKind === state.univKind);
+  });
+  applyKindControls('univ', state.univKind);
+  return true;
+}
+
+function saveCurrentPlatformProfile() {
+  const key = $('set-profile-platform').value;
+  const profiles = { ...(state.settings.platformProfiles || {}) };
+  profiles[key] = {
+    format: $('set-format').value,
+    quality: $('set-quality').value,
+    audioQuality: state.settings.audioQuality || '320K',
+    compatibility: $('set-compat').checked,
+    subs: $('set-subs').checked,
+    subLangs: $('set-sub-langs').value.trim() || 'es,en'
+  };
+  saveSettingPatch({ platformProfiles: profiles });
 }
 
 function shortenPath(full) {
@@ -220,7 +351,7 @@ function pushLog(level, message) {
   const time = new Date().toLocaleTimeString('es-MX', { hour12: false });
   state.logs.push({ time, level: level || 'info', message: String(message || '') });
   if (state.logs.length > 500) state.logs.shift();
-  renderLogs();
+  scheduleLogs();
 }
 
 function renderLogs() {
@@ -258,7 +389,8 @@ function renderLogs() {
     copyBtn.type = 'button';
     copyBtn.className = 'icon-btn';
     copyBtn.title = 'Copiar';
-    copyBtn.innerHTML = '<span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>';
+    copyBtn.setAttribute('aria-label', 'Copiar entrada del registro');
+    copyBtn.innerHTML = '<span class="material-symbols-outlined" style="font-size:15px;" aria-hidden="true">content_copy</span>';
     copyBtn.addEventListener('click', () => {
       api.writeClipboard(entry.message);
       uiToast('Copiado al portapapeles.');
@@ -347,6 +479,7 @@ function renderQueues() {
   renderQueueInto($('yt-queue-list'), state.queue, 'youtube');
   renderQueueInto($('univ-queue-list'), state.queue, 'universal');
   updateStatusBar();
+  persistQueueDebounced();
 }
 
 function renderQueueInto(container, items, targetView) {
@@ -368,7 +501,7 @@ function renderQueueInto(container, items, targetView) {
       img.alt = job.title || job.url;
       thumb.append(img);
     } else {
-      thumb.innerHTML = `<span class="material-symbols-outlined">${job.source === 'extension' ? 'extension' : 'movie'}</span>`;
+      thumb.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${job.source === 'extension' ? 'extension' : 'movie'}</span>`;
     }
     const tb = document.createElement('span');
     tb.className = 'thumb-badge';
@@ -404,12 +537,12 @@ function renderQueueInto(container, items, targetView) {
       if (job.stage === 'metadata') {
         statusBadge.textContent = 'Obteniendo metadatos...';
       } else if (job.stage === 'optimizing') {
-        statusBadge.textContent = 'Optimizando compatibilidad H.264/AAC (+faststart)...';
+        statusBadge.textContent = 'Optimizando compatibilidad H.264/AAC (CPU limitado)...';
       } else {
         statusBadge.textContent = `Descargando ${(job.percent || 0).toFixed(1)}%`;
       }
     } else if (job.status === 'completed') {
-      statusBadge.innerHTML = '<span class="material-symbols-outlined" style="font-size:14px;">check_circle</span> Completado';
+      statusBadge.innerHTML = '<span class="material-symbols-outlined" style="font-size:14px;" aria-hidden="true">check_circle</span> Completado';
     } else if (job.status === 'cancelled') {
       statusBadge.textContent = 'Cancelado';
     } else {
@@ -459,6 +592,24 @@ function renderQueueInto(container, items, targetView) {
       fill.style.width = `${Math.max(0, Math.min(100, job.percent || 0))}%`;
     }
     bar.append(fill);
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    bar.setAttribute(
+      'aria-label',
+      `Progreso de ${job.title || job.url || 'descarga'}`
+    );
+    if (job.status === 'completed') {
+      bar.setAttribute('aria-valuenow', '100');
+    } else if (
+      job.status === 'downloading' &&
+      job.stage !== 'metadata' &&
+      job.stage !== 'optimizing'
+    ) {
+      bar.setAttribute('aria-valuenow', String(Math.round(job.percent || 0)));
+    } else {
+      bar.setAttribute('aria-valuetext', statusBadge.textContent || 'En proceso');
+    }
 
     main.append(title, meta, bar);
 
@@ -472,6 +623,14 @@ function renderQueueInto(container, items, targetView) {
       cancelBtn.textContent = 'Cancelar';
       cancelBtn.addEventListener('click', () => api.abortDownload());
       actions.append(cancelBtn);
+    }
+    if ((job.status === 'error' || job.status === 'cancelled') && job.options) {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn sm primary';
+      retryBtn.textContent = 'Reintentar';
+      retryBtn.addEventListener('click', () => retryJob(job));
+      actions.append(retryBtn);
     }
     if (job.status === 'completed' && job.files && job.files.length > 0) {
       const openBtn = document.createElement('button');
@@ -492,20 +651,38 @@ function renderQueueInto(container, items, targetView) {
   });
 }
 
-function enqueueJob(options) {
-  const job = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+function buildJobOptions(options) {
+  const sponsorBlock =
+    options.sponsorBlock === undefined
+      ? Boolean(state.settings.sponsorBlock)
+      : Boolean(options.sponsorBlock);
+  return {
     url: options.url,
     title: options.title || options.url,
     thumbnail: options.thumbnail || '',
     format: options.format || state.settings.format || 'mp4',
     quality: options.quality || state.settings.quality || '1080',
-    playlist: Boolean(options.playlist),
+    playlist: Boolean(options.playlist || options.playlistItems),
     playlistItems: options.playlistItems || '',
-    subs: Boolean(options.subs),
+    subs: Boolean(options.subs || options.subtitlesOnly),
+    subtitlesOnly: Boolean(options.subtitlesOnly),
     subLangs: options.subLangs || state.settings.subtitleLangs || 'es,en',
+    subtitleFormat: options.subtitleFormat || state.settings.subtitleFormat || 'srt',
     compatibility: options.compatibility !== false,
-    sponsorBlock: Boolean(state.settings.sponsorBlock),
+    sponsorBlock,
+    cookiesFromBrowser:
+      options.cookiesFromBrowser || state.settings.cookiesFromBrowser || 'none',
+    browserProfile: options.browserProfile || state.settings.browserProfile || '',
+    verboseLogs: Boolean($('logs-verbose') && $('logs-verbose').checked),
+    outputDir: state.settings.outputDir
+  };
+}
+
+function enqueueJob(options) {
+  const downloadOptions = buildJobOptions(options);
+  const job = {
+    ...downloadOptions,
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     source: 'app',
     status: 'queued',
     stage: 'metadata',
@@ -516,9 +693,27 @@ function enqueueJob(options) {
     speed: '',
     eta: '',
     files: [],
-    error: ''
+    error: '',
+    options: downloadOptions
   };
   state.queue.unshift(job);
+  renderQueues();
+  pumpQueue();
+}
+
+function retryJob(job) {
+  if (!job || state.queueBusy) {
+    return;
+  }
+  job.options = { ...(job.options || buildJobOptions(job)), url: job.url };
+  job.status = 'queued';
+  job.stage = 'metadata';
+  job.percent = 0;
+  job.size = '';
+  job.speed = '';
+  job.eta = '';
+  job.error = '';
+  job.files = [];
   renderQueues();
   pumpQueue();
 }
@@ -535,19 +730,9 @@ async function pumpQueue() {
   renderQueues();
 
   try {
-    await api.startDownload({
-      url: next.url,
-      format: next.format,
-      quality: next.quality,
-      playlist: next.playlist,
-      playlistItems: next.playlistItems,
-      subs: next.subs,
-      subLangs: next.subLangs,
-      compatibility: next.compatibility,
-      sponsorBlock: next.sponsorBlock,
-      verboseLogs: $('logs-verbose').checked,
-      outputDir: state.settings.outputDir
-    });
+    const options = next.options && next.options.url ? next.options : buildJobOptions(next);
+    next.options = options;
+    await api.startDownload(options);
   } catch (error) {
     next.status = 'error';
     next.error = error.message;
@@ -572,11 +757,7 @@ function setYtKind(kind) {
   document.querySelectorAll('[data-yt-kind]').forEach((b) => {
     b.classList.toggle('active', b.dataset.ytKind === kind);
   });
-  if (kind === 'audio' && !['mp3', 'm4a'].includes($('yt-format').value)) {
-    $('yt-format').value = 'mp3';
-  } else if (kind === 'video' && ['mp3', 'm4a'].includes($('yt-format').value)) {
-    $('yt-format').value = 'mp4';
-  }
+  applyKindControls('yt', kind);
 }
 
 function setBtnLoading(btn, loading, loadingLabel, idleHtml) {
@@ -669,6 +850,41 @@ function renderYtPlaylistPage() {
   syncSelectedYtItems();
 }
 
+function applyAvailableQualities(info) {
+  const select = $('yt-quality');
+  if (!select || !info || !info.ok) {
+    return;
+  }
+  const bestHeight = Number(info.bestHeight) || 0;
+  const labels = {
+    2160: '4K (2160p)',
+    1440: '2K (1440p)',
+    1080: '1080p Full HD',
+    720: '720p HD',
+    480: '480p'
+  };
+  const values = Array.isArray(info.qualities) && info.qualities.length ? info.qualities : ['best'];
+  select.textContent = '';
+  values.forEach((value) => {
+    const option = document.createElement('option');
+    option.value = String(value);
+    option.textContent =
+      value === 'best'
+        ? bestHeight
+          ? `Máxima disponible (${bestHeight}p)`
+          : 'Mejor disponible'
+        : labels[value] || `${value}p`;
+    select.append(option);
+  });
+  select.value = 'best';
+  select.dataset.maxHeight = String(bestHeight);
+  if ($('yt-quality-info')) {
+    $('yt-quality-info').textContent = bestHeight
+      ? `Máxima disponible: ${bestHeight}p`
+      : 'Máxima disponible: —';
+  }
+}
+
 async function inspectYoutubeUrl() {
   const url = $('yt-url').value.trim();
   if (!url) {
@@ -724,6 +940,14 @@ async function inspectYoutubeUrl() {
     $('yt-preview-panel').classList.remove('hidden');
     $('yt-preview-panel').dataset.lastTitle = data.title || first.title || '';
     $('yt-preview-panel').dataset.lastThumb = first.thumbnail || '';
+
+    try {
+      const qualityUrl = data.entries.length > 1 && first.url ? first.url : url;
+      const qualityInfo = await api.getAvailableQualities({ url: qualityUrl });
+      applyAvailableQualities(qualityInfo);
+    } catch (qualityError) {
+      pushLog('warning', `No se pudo detectar la calidad maxima: ${qualityError.message}`);
+    }
   } catch (error) {
     $('yt-preview-panel').classList.add('hidden');
     uiAlert({ icon: 'error', title: 'No se pudo analizar', text: error.message });
@@ -966,8 +1190,13 @@ async function renderLibrary() {
     return;
   }
 
+  const existence = new Map();
+  await mapLimit(filtered, 6, async (item) => {
+    existence.set(item.id, await api.fileExists(item.filePath));
+  });
+
   for (const item of filtered) {
-    const exists = await api.fileExists(item.filePath);
+    const exists = existence.get(item.id);
     const card = document.createElement('div');
     card.className = 'queue-card';
 
@@ -979,7 +1208,7 @@ async function renderLibrary() {
       img.alt = item.title;
       thumb.append(img);
     } else {
-      thumb.innerHTML = '<span class="material-symbols-outlined">video_file</span>';
+      thumb.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">video_file</span>';
     }
     const tb = document.createElement('span');
     tb.className = 'thumb-badge';
@@ -1021,14 +1250,16 @@ async function renderLibrary() {
       play.type = 'button';
       play.className = 'icon-btn';
       play.title = 'Reproducir';
-      play.innerHTML = '<span class="material-symbols-outlined">play_arrow</span>';
+      play.setAttribute('aria-label', 'Reproducir archivo');
+      play.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>';
       play.addEventListener('click', () => api.openFile(item.filePath));
 
       const folder = document.createElement('button');
       folder.type = 'button';
       folder.className = 'icon-btn';
       folder.title = 'Abrir carpeta';
-      folder.innerHTML = '<span class="material-symbols-outlined">folder_open</span>';
+      folder.setAttribute('aria-label', 'Abrir carpeta contenedora');
+      folder.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">folder_open</span>';
       folder.addEventListener('click', () => api.showInFolder(item.filePath));
       actions.append(play, folder);
     }
@@ -1037,7 +1268,8 @@ async function renderLibrary() {
       redl.type = 'button';
       redl.className = 'icon-btn';
       redl.title = 'Re-descargar';
-      redl.innerHTML = '<span class="material-symbols-outlined">refresh</span>';
+      redl.setAttribute('aria-label', 'Re-descargar elemento');
+      redl.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">refresh</span>';
       redl.addEventListener('click', () => {
         $('yt-url').value = item.url;
         setView('view-youtube');
@@ -1048,8 +1280,9 @@ async function renderLibrary() {
     rm.type = 'button';
     rm.className = 'icon-btn';
     rm.title = 'Eliminar de biblioteca';
+    rm.setAttribute('aria-label', 'Eliminar de la biblioteca');
     rm.style.color = 'var(--danger)';
-    rm.innerHTML = '<span class="material-symbols-outlined">delete</span>';
+    rm.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
     rm.addEventListener('click', async () => {
       state.library = await api.removeLibraryItem(item.id);
       renderLibrary();
@@ -1059,6 +1292,8 @@ async function renderLibrary() {
     list.append(card);
   }
 }
+
+const renderLibraryDebounced = debounce(renderLibrary, 180);
 
 async function loadDependencies() {
   try {
@@ -1094,13 +1329,28 @@ function syncSettingsUi(s) {
   $('set-sponsorblock').checked = Boolean(s.sponsorBlock);
   $('set-playlist').checked = Boolean(s.playlist);
   $('logs-verbose').checked = Boolean(s.verboseLogs);
+  $('set-notifications').checked = Boolean(s.notifications);
+  $('set-cookies-browser').value = s.cookiesFromBrowser || 'none';
+  $('set-cookies-profile').value = s.browserProfile || '';
+  $('set-monitor-channels').checked = Boolean(s.monitorChannels);
+  $('set-monitor-hours').value = String(s.channelMonitorHours || 6);
+  $('set-update-check').checked = Boolean(s.updateCheck);
+  if (s.lastUpdateCheck) {
+    $('updates-status').textContent = `Última comprobación: ${formatRelativeDate(s.lastUpdateCheck)}.`;
+  }
 
+  const audioQuality = s.audioQuality || '320K';
   $('yt-format').value = s.format;
   $('yt-quality').value = s.quality;
+  $('yt-audio-quality').value = audioQuality;
+  $('set-audio-quality').value = audioQuality;
   $('yt-compat').checked = Boolean(s.compatibility);
   $('univ-format').value = s.format;
   $('univ-quality').value = s.quality;
+  $('univ-audio-quality').value = audioQuality;
   $('univ-compat').checked = Boolean(s.compatibility);
+  applyKindControls('yt', AUDIO_FORMAT_SET.has($('yt-format').value) ? 'audio' : 'video');
+  applyKindControls('univ', AUDIO_FORMAT_SET.has($('univ-format').value) ? 'audio' : 'video');
   applyTheme(s.theme);
   updateStatusBar();
 }
@@ -1371,10 +1621,13 @@ $('yt-form').addEventListener('submit', (e) => {
     title: $('yt-preview-panel').dataset.lastTitle || url,
     thumbnail: $('yt-preview-panel').dataset.lastThumb || '',
     format: $('yt-format').value,
-    quality: $('yt-quality').value,
+    quality: state.ytKind === 'audio' ? 'best' : $('yt-quality').value,
+    audioQuality: $('yt-audio-quality').value,
     playlist: state.ytScope === 'multi',
     playlistItems: state.ytScope === 'multi' ? $('yt-items').value.trim() : '',
     subs: subsMode !== 'none',
+    subtitlesOnly: subsMode === 'only',
+    subtitleFormat: state.settings.subtitleFormat || 'srt',
     subLangs: subsMode === 'es' ? 'es' : state.settings.subtitleLangs || 'es,en',
     compatibility: $('yt-compat').checked
   });
@@ -1587,17 +1840,29 @@ document.querySelectorAll('[data-univ-kind]').forEach((b) => {
   b.addEventListener('click', () => {
     state.univKind = b.dataset.univKind;
     document.querySelectorAll('[data-univ-kind]').forEach((x) => x.classList.toggle('active', x === b));
-    if (state.univKind === 'audio') $('univ-format').value = 'mp3';
-    else if (['mp3', 'm4a'].includes($('univ-format').value)) $('univ-format').value = 'mp4';
+    applyKindControls('univ', state.univKind);
   });
 });
 $('univ-paste-btn').addEventListener('click', async () => {
   const text = (await api.readClipboard()).trim();
-  if (text) $('univ-url').value = text;
+  if (!text) return;
+  $('univ-url').value = text;
+  if ($('univ-profile').value === 'auto') {
+    applyPlatformProfile(detectPlatform(text));
+  }
+});
+$('univ-profile').addEventListener('change', () => {
+  const choice = $('univ-profile').value;
+  if (choice !== 'auto') {
+    applyPlatformProfile(choice);
+  }
 });
 document.querySelectorAll('[data-platform-hint]').forEach((chip) => {
   chip.addEventListener('click', () => {
     $('univ-url').placeholder = `Pega un enlace de ${chip.textContent} (${chip.dataset.platformHint}...)`;
+    if ($('univ-profile').value === 'auto') {
+      applyPlatformProfile(detectPlatform(chip.dataset.platformHint));
+    }
     $('univ-url').focus();
   });
 });
@@ -1605,11 +1870,17 @@ $('univ-add-btn').addEventListener('click', () => {
   const raw = state.univScope === 'multi' ? $('univ-urls-multi').value : $('univ-url').value;
   const urls = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   if (urls.length === 0) return uiToast('Ingresa al menos una URL.', 'warning');
+  const subsMode = $('univ-subs-mode').value;
   urls.forEach((url) => enqueueJob({
     url,
     format: $('univ-format').value,
-    quality: $('univ-quality').value,
-    compatibility: $('univ-compat').checked
+    quality: state.univKind === 'audio' ? 'best' : $('univ-quality').value,
+    audioQuality: $('univ-audio-quality').value,
+    compatibility: $('univ-compat').checked,
+    subs: subsMode !== 'none',
+    subtitlesOnly: subsMode === 'only',
+    subtitleFormat: state.settings.subtitleFormat || 'srt',
+    subLangs: state.settings.subtitleLangs || 'es,en'
   }));
   $('univ-url').value = '';
   $('univ-urls-multi').value = '';
@@ -1651,12 +1922,31 @@ dropzone.addEventListener('dragover', (e) => {
   e.preventDefault();
   dropzone.classList.add('dragover');
 });
+dropzone.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  dropzone.classList.add('dragover');
+});
 dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
 dropzone.addEventListener('drop', (e) => {
   e.preventDefault();
   dropzone.classList.remove('dragover');
   const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-  if (file && file.path) loadMediaForProcessor(file.path);
+  const filePath = file ? api.getPathForFile(file) : '';
+  if (filePath) {
+    loadMediaForProcessor(filePath);
+  } else {
+    uiToast('No se pudo obtener la ruta del archivo.', 'warning');
+  }
+});
+dropzone.addEventListener('keydown', (e) => {
+  if (e.target !== dropzone) return;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    dropzone.click();
+  }
+});
+['dragover', 'drop'].forEach((eventName) => {
+  window.addEventListener(eventName, (e) => e.preventDefault());
 });
 document.querySelectorAll('.preset-card[data-op]').forEach((card) => {
   card.addEventListener('click', () => {
@@ -1674,6 +1964,7 @@ $('proc-start-btn').addEventListener('click', async () => {
   $('proc-result-actions').classList.add('hidden');
   $('proc-progress-bar').className = 'progress-bar-fill shimmer';
   $('proc-progress-bar').style.width = '2%';
+  setProcessProgress(2);
   $('proc-percent').textContent = '0%';
   $('proc-status').textContent = 'Procesando con FFmpeg...';
   updateStatusBar();
@@ -1807,8 +2098,21 @@ $('exp-save-btn').addEventListener('click', async () => {
 });
 
 /* Library events */
-$('lib-search').addEventListener('input', renderLibrary);
+$('lib-search').addEventListener('input', renderLibraryDebounced);
 $('lib-verify-btn').addEventListener('click', () => { renderLibrary(); uiToast('Verificación completada.'); });
+$('lib-export-btn').addEventListener('click', async () => {
+  const res = await api.exportLibrary();
+  if (res && res.ok) uiToast('Biblioteca exportada.');
+});
+$('lib-import-btn').addEventListener('click', async () => {
+  const res = await api.importLibrary();
+  if (!res || !res.ok) return;
+  state.library = await api.getLibrary();
+  state.channels = await api.getChannels();
+  renderSavedChannels();
+  renderLibrary();
+  uiToast(`Biblioteca sincronizada: ${res.libraryCount} elementos, ${res.channelCount} canales.`);
+});
 document.querySelectorAll('[data-lib-filter]').forEach((b) => {
   b.addEventListener('click', () => {
     state.libFilter = b.dataset.libFilter;
@@ -1865,11 +2169,66 @@ document.querySelectorAll('[data-stab]').forEach((b) => {
 $('set-theme').addEventListener('change', () => saveSettingPatch({ theme: $('set-theme').value }));
 $('set-format').addEventListener('change', () => saveSettingPatch({ format: $('set-format').value }));
 $('set-quality').addEventListener('change', () => saveSettingPatch({ quality: $('set-quality').value }));
+$('set-audio-quality').addEventListener('change', () => saveSettingPatch({ audioQuality: $('set-audio-quality').value }));
+$('yt-audio-quality').addEventListener('change', () => saveSettingPatch({ audioQuality: $('yt-audio-quality').value }));
+$('univ-audio-quality').addEventListener('change', () => saveSettingPatch({ audioQuality: $('univ-audio-quality').value }));
 $('set-compat').addEventListener('change', () => saveSettingPatch({ compatibility: $('set-compat').checked }));
 $('set-subs').addEventListener('change', () => saveSettingPatch({ subtitles: $('set-subs').checked }));
 $('set-sub-langs').addEventListener('change', () => saveSettingPatch({ subtitleLangs: $('set-sub-langs').value.trim() || 'es,en' }));
 $('set-sponsorblock').addEventListener('change', () => saveSettingPatch({ sponsorBlock: $('set-sponsorblock').checked }));
 $('set-playlist').addEventListener('change', () => saveSettingPatch({ playlist: $('set-playlist').checked }));
+$('set-notifications').addEventListener('change', () => saveSettingPatch({ notifications: $('set-notifications').checked }));
+$('set-cookies-browser').addEventListener('change', () => saveSettingPatch({ cookiesFromBrowser: $('set-cookies-browser').value }));
+$('set-cookies-profile').addEventListener('change', () => saveSettingPatch({ browserProfile: $('set-cookies-profile').value.trim() }));
+$('set-profile-save').addEventListener('click', saveCurrentPlatformProfile);
+$('set-monitor-channels').addEventListener('change', () => saveSettingPatch({ monitorChannels: $('set-monitor-channels').checked }));
+$('set-monitor-hours').addEventListener('change', () => saveSettingPatch({ channelMonitorHours: Number($('set-monitor-hours').value) }));
+$('set-update-check').addEventListener('change', () => saveSettingPatch({ updateCheck: $('set-update-check').checked }));
+$('updates-check-btn').addEventListener('click', async () => {
+  const btn = $('updates-check-btn');
+  setBtnLoading(btn, true, 'Buscando...');
+  try {
+    const result = await api.checkForUpdates();
+    const sourceLabels = {
+      github: 'Releases de GitHub',
+      manifest: 'manifiesto remoto',
+      local: 'versión instalada'
+    };
+    const source = sourceLabels[result.source] || 'versión instalada';
+    const text = result.updateAvailable
+      ? `Versión ${result.latestVersion} disponible (actual ${result.currentVersion}; ${source}).`
+      : `No hay actualizaciones. Versión actual ${result.currentVersion} (${source}).`;
+    $('updates-status').textContent = text;
+    pushLog(result.updateAvailable ? 'success' : 'info', text);
+    if (result.updateAvailable) {
+      const res = await uiAlert({
+        title: 'Actualización disponible',
+        text: `${result.latestVersion}. ¿Abrir la página de descarga?`,
+        showCancelButton: true,
+        confirmButtonText: 'Abrir Releases',
+        cancelButtonText: 'Ahora no'
+      });
+      if (res.isConfirmed) await api.openExternal(result.url);
+    }
+  } catch (error) {
+    $('updates-status').textContent = `No se pudo comprobar: ${error.message}`;
+    pushLog('error', `Actualizaciones: ${error.message}`);
+  } finally {
+    setBtnLoading(btn, false);
+  }
+});
+$('ch-monitor-check-btn').addEventListener('click', async () => {
+  const btn = $('ch-monitor-check-btn');
+  setBtnLoading(btn, true, 'Buscando...');
+  try {
+    await api.checkChannelMonitor();
+    uiToast('Revisión de canales completada.');
+  } catch (error) {
+    uiAlert({ icon: 'error', title: 'Monitor de canales', text: error.message });
+  } finally {
+    setBtnLoading(btn, false);
+  }
+});
 $('set-choose-dir').addEventListener('click', async () => {
   const picked = await api.chooseOutputDirectory();
   if (picked) saveSettingPatch({ outputDir: picked });
@@ -1886,6 +2245,12 @@ $('deps-update-btn').addEventListener('click', async () => {
   } finally {
     setBtnLoading(btn, false);
   }
+});
+$('ext-copy-token-btn').addEventListener('click', async () => {
+  const token = $('ext-token') ? $('ext-token').value : '';
+  if (!token) return uiToast('Token no disponible.', 'warning');
+  await api.writeClipboard(token);
+  uiToast('Token copiado al portapapeles.');
 });
 $('ext-open-dir-btn').addEventListener('click', async () => {
   const res = await api.openExtensionDir();
@@ -1937,6 +2302,54 @@ document.querySelectorAll('[data-eula-jump]').forEach((btn) => {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
+});
+
+function focusPrimaryInput() {
+  const active = document.querySelector('.view.active');
+  const map = {
+    'view-search': 'search-query',
+    'view-universal': 'univ-url',
+    'view-channels': 'ch-url',
+    'view-export': 'exp-url',
+    'view-youtube': 'yt-url'
+  };
+  const targetId = map[active && active.id] || 'yt-url';
+  const input = $(targetId);
+  if (input) {
+    input.focus();
+    if (typeof input.select === 'function') input.select();
+  }
+}
+
+function submitActiveView() {
+  const active = document.querySelector('.view.active');
+  if (!active) return;
+  if (active.id === 'view-youtube') $('yt-form').requestSubmit();
+  else if (active.id === 'view-universal') $('univ-add-btn').click();
+  else if (active.id === 'view-search') runMediaSearch();
+  else if (active.id === 'view-channels') fetchChannel();
+  else if (active.id === 'view-export') $('exp-fetch-btn').click();
+}
+
+document.addEventListener('keydown', (event) => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  const key = event.key.toLowerCase();
+  if (event.shiftKey && key === 'l') {
+    event.preventDefault();
+    setView('view-library');
+  } else if (event.shiftKey && key === 's') {
+    event.preventDefault();
+    setView('view-settings');
+  } else if (event.shiftKey && key === 'e') {
+    event.preventDefault();
+    setView('view-logs');
+  } else if (key === 'k') {
+    event.preventDefault();
+    focusPrimaryInput();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    submitActiveView();
+  }
 });
 
 /* IPC Subscriptions & Init */
@@ -2026,6 +2439,7 @@ async function init() {
 
   api.onProcessProgress((p) => {
     $('proc-progress-bar').style.width = `${p.percent.toFixed(1)}%`;
+    setProcessProgress(p.percent);
     $('proc-percent').textContent = `${p.percent.toFixed(1)}%`;
     $('proc-status').textContent = `Procesando ${p.percent.toFixed(1)}%${p.speed ? ` · ${p.speed}` : ''}`;
   });
@@ -2038,6 +2452,7 @@ async function init() {
     $('proc-cancel-btn').disabled = true;
     $('proc-progress-bar').className = 'progress-bar-fill done';
     $('proc-progress-bar').style.width = '100%';
+    setProcessProgress(100);
     $('proc-percent').textContent = '100%';
     $('proc-status').textContent = `Completado: ${res.outputFile}`;
     $('proc-result-actions').classList.remove('hidden');
@@ -2050,6 +2465,7 @@ async function init() {
     $('proc-start-btn').disabled = false;
     $('proc-cancel-btn').disabled = true;
     $('proc-progress-bar').className = 'progress-bar-fill';
+    setProcessProgress(0);
     $('proc-status').textContent = (payload && payload.message) || 'Error FFmpeg';
     pushLog('error', $('proc-status').textContent);
     updateStatusBar();
@@ -2082,21 +2498,48 @@ async function init() {
       existing.files = job.files || [];
       existing.error = job.error || '';
       if (event === 'done') state.library = await api.getLibrary();
-      renderQueues();
+      scheduleQueues();
+    });
+  }
+
+  if (typeof api.onMonitorNewVideo === 'function') {
+    api.onMonitorNewVideo((group) => {
+      if (!group) return;
+      const names = (group.entries || []).map((entry) => entry.title).filter(Boolean);
+      const text = `${group.channel}: ${names.slice(0, 3).join(', ')}`;
+      pushLog('success', `Nuevos videos: ${text}`);
+      uiToast('Hay videos nuevos en tus canales.', 'info');
+    });
+  }
+  if (typeof api.onUpdatesAvailable === 'function') {
+    api.onUpdatesAvailable((result) => {
+      if (!result) return;
+      $('updates-status').textContent = `Versión ${result.latestVersion} disponible.`;
+      pushLog('success', `Actualización disponible: ${result.latestVersion}`);
+      uiToast('Hay una actualización disponible.', 'info');
     });
   }
 
   try {
-    const [info, settings, bridge, library, channels] = await Promise.all([
-      api.getAppInfo(),
-      api.getSettings(),
-      api.getBridgeStatus(),
-      api.getLibrary(),
-      api.getChannels()
-    ]);
+    const [info, settings, bridge, library, channels, token, storedQueue, extensionDir] =
+      await Promise.all([
+        api.getAppInfo(),
+        api.getSettings(),
+        api.getBridgeStatus(),
+        api.getLibrary(),
+        api.getChannels(),
+        api.getBridgeToken(),
+        api.getQueue(),
+        api.getExtensionDir()
+      ]);
     state.appInfo = info;
     state.library = Array.isArray(library) ? library : [];
     state.channels = Array.isArray(channels) ? channels : [];
+    if (Array.isArray(storedQueue)) {
+      state.queue = storedQueue
+        .filter((job) => ['queued', 'error', 'cancelled'].includes(job.status))
+        .map((job) => ({ ...job, options: job.options || buildJobOptions(job) }));
+    }
     $('sb-version').textContent = `v${info.version}`;
     $('about-version').textContent = `v${info.version}`;
     if (info.author) $('about-author').textContent = info.author;
@@ -2107,11 +2550,32 @@ async function init() {
       ? `Extensión: Activa · ${bridge.port}`
       : 'Extensión: Inactiva';
     $('ext-status-copy').textContent = ok
-      ? `Activo en http://${bridge.host}:${bridge.port} (solo loopback, sin CORS).`
+      ? `Activo en http://${bridge.host}:${bridge.port} (solo loopback, token obligatorio).`
       : `Inactivo${bridge && bridge.error ? `: ${bridge.error}` : ''}`;
+    if ($('ext-token')) {
+      $('ext-token').value = token || '';
+    }
+    if ($('ext-path')) {
+      const sourceLabel =
+        extensionDir && extensionDir.source === 'installed'
+          ? 'instalación'
+          : extensionDir && extensionDir.source === 'portable'
+            ? 'portable'
+            : extensionDir && extensionDir.source === 'resources'
+              ? 'recursos'
+              : 'desarrollo';
+      $('ext-path').textContent = extensionDir && extensionDir.ok
+        ? `Ruta de extension/ (${sourceLabel}): ${extensionDir.path}`
+        : 'Ruta de extension/: no encontrada.';
+    }
 
     syncSettingsUi(settings);
+    if ($('univ-profile') && $('univ-profile').value !== 'auto') {
+      applyPlatformProfile($('univ-profile').value);
+    }
+    loadDependencies();
     renderSavedChannels();
+    renderQueues();
     pushLog('info', `Tools Download v${info.version} iniciado.`);
   } catch (error) {
     pushLog('error', `Error al inicializar: ${error.message}`);

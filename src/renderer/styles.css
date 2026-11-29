@@ -1251,3 +1251,19 @@ a,
     grid-template-columns: 1fr;
   }
 }
+
+.switch input:focus-visible + .switch-track {
+  box-shadow: 0 0 0 2px var(--primary-soft);
+  border-color: var(--focus-border, var(--primary));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
